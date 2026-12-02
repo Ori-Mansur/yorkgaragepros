@@ -90,6 +90,8 @@ const OPTIONS = [
   ["Low headroom", null, null, "option"],
   ["High lift", null, null, "option"],
   ["Vertical lift", null, null, "option"],
+  // Was the invoice creator's built-in default line; now an editable preset.
+  ["Spring replacement", 325, null, "repair"],
   ["LiftMaster 6580L opener, installed", 877, null, "opener"],
   ["Opener installation only (customer-supplied opener)", 280, null, "opener"],
   ["Skylink side mount opener, installed", null, null, "opener"],
