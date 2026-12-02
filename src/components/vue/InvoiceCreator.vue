@@ -196,6 +196,7 @@ import { loadBusinesses, sortedBusinesses } from "../../js/admin/businesses.js";
 import {
   counterId,
   createDocument,
+  formatNumber,
   getDocumentFull,
   loadCounters,
   recordPayment,
@@ -251,7 +252,7 @@ const totalLabel = computed(
 const nextNumberLabel = computed(() => {
   const c = counters.value[counterId(form.bizId, docType.value)];
   if (!c) return "Numbering not set up (Settings)";
-  return `${c.prefix}-${c.next} (assigned on save)`;
+  return `${formatNumber(c.prefix, c.next, c.pad)} (assigned on save)`;
 });
 
 const addItem = () => form.items.push({ desc: "", qty: 1, price: 0, taxable: true });
@@ -356,7 +357,7 @@ async function save() {
     // Archive the issued PDF (private Storage) and give a local copy, as before.
     const full = await getDocumentFull(id);
     const pdf = await buildDocumentPdf({ business: { id: full.bizId, ...business.value }, d: full, payments: full.payments, creditNotes: full.creditNotes });
-    await storePdf({ collectionName: "documents", id, bizId: full.bizId, number: full.number, currentVersion: 0, blob: pdfBlob(pdf) });
+    await storePdf({ collectionName: "documents", id, bizId: full.bizId, type: full.type, number: full.number, currentVersion: 0, blob: pdfBlob(pdf) });
     pdf.save(`${full.number}.pdf`);
 
     window.location.href = `/admin/documents/${id}/`;

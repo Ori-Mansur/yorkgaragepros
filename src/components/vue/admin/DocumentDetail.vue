@@ -411,7 +411,7 @@ async function savePayment() {
   if (p) {
     await run(async () => {
       const pdf = await paymentPdf(p);
-      await storePdf({ collectionName: "payments", id: p.id, bizId: p.bizId, number: p.receiptNumber, currentVersion: p.pdfVersion, blob: pdfBlob(pdf) });
+      await storePdf({ collectionName: "payments", id: p.id, bizId: p.bizId, type: "RECEIPT", number: p.receiptNumber, currentVersion: p.pdfVersion, blob: pdfBlob(pdf) });
     });
     notice.value = `Payment recorded. Receipt ${created.receiptNumber} created.`;
     await load();
@@ -451,6 +451,7 @@ async function sendEmail() {
       collectionName: p ? "payments" : "documents",
       id: p ? p.id : d.value.id,
       bizId: d.value.bizId,
+      type: p ? "RECEIPT" : d.value.type,
       number,
       currentVersion: p ? p.pdfVersion : d.value.pdfVersion,
       blob: pdfBlob(pdf),

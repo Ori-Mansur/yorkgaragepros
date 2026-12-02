@@ -25,6 +25,7 @@ export const DEFAULT_BUSINESSES = {
     defaultNotes: "1-year warranty on parts and labour",
     defaultDepositPct: 40,
     prefixes: { INVOICE: "INV", QUOTE: "QTE", RECEIPT: "RCP", CREDIT_NOTE: "CN" },
+    numberPad: { INVOICE: 0, QUOTE: 0, RECEIPT: 0, CREDIT_NOTE: 0 },
     active: true,
     sort: 1,
   },
@@ -44,7 +45,10 @@ export const DEFAULT_BUSINESSES = {
     homestarsUrl: "",
     defaultNotes: "",
     defaultDepositPct: 0,
-    prefixes: { INVOICE: "CM-INV", QUOTE: "CM-QTE", RECEIPT: "CM-RCP", CREDIT_NOTE: "CM-CN" },
+    // Continues the Wix numbering: no prefix, 7 digits (e.g. 0000046).
+    // Editable per type in Settings until that sequence is set up.
+    prefixes: { INVOICE: "", QUOTE: "", RECEIPT: "", CREDIT_NOTE: "" },
+    numberPad: { INVOICE: 7, QUOTE: 7, RECEIPT: 7, CREDIT_NOTE: 7 },
     active: true,
     sort: 2,
   },

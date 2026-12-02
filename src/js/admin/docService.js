@@ -41,6 +41,15 @@ function created(extra = {}) {
 
 export const counterId = (bizId, type) => `${bizId}_${type}`;
 
+/**
+ * "INV" + 1012 -> "INV-1012" (York Garage Pros);
+ * "" + 46 with pad 7 -> "0000046" (The Car Matcher, continuing Wix numbering).
+ */
+export function formatNumber(prefix, n, pad = 0) {
+  const digits = String(n).padStart(Number(pad) || 0, "0");
+  return prefix ? `${prefix}-${digits}` : digits;
+}
+
 const POSTAL_RE = /\b([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z])\s?(\d[ABCEGHJ-NPRSTV-Z]\d)\b/i;
 export function extractPostalCode(address) {
   const m = String(address || "").match(POSTAL_RE);
@@ -90,13 +99,13 @@ export async function loadCounters() {
 }
 
 /** Create a sequence once. Fails if it already exists (rules allow only +1 updates). */
-export async function initCounter(bizId, type, prefix, next) {
+export async function initCounter(bizId, type, prefix, next, pad = 0) {
   const id = counterId(bizId, type);
   await runTransaction(db, async (tx) => {
     const ref = doc(db, "counters", id);
     const snap = await tx.get(ref);
-    if (snap.exists()) throw new Error(`${prefix} numbering is already set up.`);
-    tx.set(ref, created({ bizId, type, prefix, next: Number(next) }));
+    if (snap.exists()) throw new Error(`${type} numbering is already set up.`);
+    tx.set(ref, created({ bizId, type, prefix: prefix || "", pad: Number(pad) || 0, next: Number(next) }));
   });
 }
 
@@ -108,7 +117,7 @@ export async function initCounter(bizId, type, prefix, next) {
 export async function scanExistingNumbers(prefixes) {
   const snap = await getDocs(collection(db, "documents"));
   const found = {};
-  for (const p of Object.values(prefixes)) found[p] = [];
+  for (const p of Object.values(prefixes)) if (p) found[p] = []; // no-prefix sequences are entered by hand
   snap.forEach((d) => {
     const num = String(d.data().number || "");
     const m = num.match(/^(.*)-(\d+)$/);
@@ -141,7 +150,7 @@ async function takeNumber(tx, bizId, type) {
   return {
     ref,
     seq: c.next,
-    number: `${c.prefix}-${c.next}`,
+    number: formatNumber(c.prefix, c.next, c.pad),
     commit: () => tx.update(ref, stamp({ next: c.next + 1 })),
   };
 }
@@ -507,9 +516,10 @@ export async function getDocumentFull(id) {
 // ---------------------------------------------------------------- PDFs in Storage (private)
 
 /** Upload a new PDF version for a document or payment; returns { path, version }. */
-export async function storePdf({ collectionName, id, bizId, number, currentVersion = 0, blob }) {
+export async function storePdf({ collectionName, id, bizId, type, number, currentVersion = 0, blob }) {
   const version = (Number(currentVersion) || 0) + 1;
-  const path = `docs/${bizId}/${number}/v${version}.pdf`;
+  // Type in the path: unprefixed sequences (e.g. 0000046) can repeat across types.
+  const path = `docs/${bizId}/${type}/${number}/v${version}.pdf`;
   await uploadBytes(storageRef(storage, path), blob, { contentType: "application/pdf" });
   await runTransaction(db, async (tx) => {
     const ref = doc(db, collectionName, id);

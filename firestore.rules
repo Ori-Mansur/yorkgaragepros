@@ -54,7 +54,7 @@ service cloud.firestore {
     match /counters/{id} {
       allow read, create: if isAdmin();
       allow update: if isAdmin() && request.resource.data.next == resource.data.next + 1
-        && unchanged(['prefix', 'bizId', 'type']);
+        && unchanged(['prefix', 'pad', 'bizId', 'type']);
       allow delete: if false;
     }
 

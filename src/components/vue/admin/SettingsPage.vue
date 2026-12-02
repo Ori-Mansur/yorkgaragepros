@@ -15,17 +15,28 @@
         <label class="section-label">Document numbering</label>
         <p class="muted" style="margin-top: 0">
           Each sequence is set up once. After that numbers are assigned automatically when a document is saved, always +1,
-          and can never be changed or reused.
+          and can never be changed or reused. Prefix can be blank; padding adds leading zeros (7 gives 0000046, like Wix).
+          For The Car Matcher, enter a starting number after the highest Wix number.
         </p>
         <div v-for="b in businessList" :key="b.id" style="margin-bottom: 18px">
           <strong>{{ b.name }}</strong>
           <div class="adm-table-wrap">
             <table class="adm-table">
-              <thead><tr><th>Type</th><th>Prefix</th><th>Existing records</th><th>Next number</th><th></th></tr></thead>
+              <thead><tr><th>Type</th><th>Prefix</th><th>Padding</th><th>Next number</th><th>Looks like</th><th>Existing records</th><th></th></tr></thead>
               <tbody>
                 <tr v-for="t in TYPES" :key="t">
                   <td>{{ DOC_TYPES[t] }}</td>
-                  <td>{{ counters[`${b.id}_${t}`]?.prefix || b.prefixes?.[t] }}</td>
+                  <template v-if="counters[`${b.id}_${t}`]">
+                    <td>{{ counters[`${b.id}_${t}`].prefix || "(none)" }}</td>
+                    <td>{{ counters[`${b.id}_${t}`].pad || "—" }}</td>
+                    <td colspan="2"><strong>{{ fmt(counters[`${b.id}_${t}`]) }}</strong></td>
+                  </template>
+                  <template v-else>
+                    <td><input v-model.trim="draft[`${b.id}_${t}`].prefix" placeholder="(none)" style="width: 90px" /></td>
+                    <td><input type="number" min="0" max="10" v-model.number="draft[`${b.id}_${t}`].pad" style="width: 70px" /></td>
+                    <td><input type="number" min="1" v-model.number="draft[`${b.id}_${t}`].next" style="width: 110px" /></td>
+                    <td class="muted">{{ fmt(draft[`${b.id}_${t}`]) }}</td>
+                  </template>
                   <td>
                     <template v-if="scan[b.prefixes?.[t]]?.count">
                       {{ scan[b.prefixes[t]].count }} found, highest {{ b.prefixes[t] }}-{{ scan[b.prefixes[t]].highest }}
@@ -35,10 +46,6 @@
                       </div>
                     </template>
                     <span v-else class="muted">none</span>
-                  </td>
-                  <td>
-                    <strong v-if="counters[`${b.id}_${t}`]">{{ counters[`${b.id}_${t}`].prefix }}-{{ counters[`${b.id}_${t}`].next }}</strong>
-                    <input v-else type="number" v-model.number="startAt[`${b.id}_${t}`]" style="width: 110px" />
                   </td>
                   <td>
                     <span v-if="counters[`${b.id}_${t}`]" class="badge paid">set up</span>
@@ -79,7 +86,7 @@
           <label class="input-wrapper"><span class="field-hint">Default notes on new documents</span><textarea v-model="edit.defaultNotes" rows="2"></textarea></label>
           <label class="adm-row" style="font-size: 14px"><input type="checkbox" v-model="edit.active" /> Active</label>
           <p class="muted" style="font-size: 12px">
-            Prefixes: {{ Object.values(edit.prefixes || {}).join(" / ") }}. They are fixed once numbering is set up.
+            Number formats are set per type under Document numbering above.
           </p>
           <button class="adm-btn primary" :disabled="busy" @click="saveBiz">Save {{ edit.name }}</button>
         </div>
@@ -132,7 +139,7 @@ import { getFunctions, httpsCallable } from "firebase/functions";
 import { app, db } from "../../../js/firebase.js";
 import { OWNER_EMAIL, currentUser } from "../../../js/adminAuth.js";
 import { loadBusinesses, saveBusiness, sortedBusinesses } from "../../../js/admin/businesses.js";
-import { initCounter, loadCounters, scanExistingNumbers } from "../../../js/admin/docService.js";
+import { formatNumber, initCounter, loadCounters, scanExistingNumbers } from "../../../js/admin/docService.js";
 import { DOC_TYPES } from "../../../js/admin/money.js";
 
 const TYPES = ["INVOICE", "QUOTE", "RECEIPT", "CREDIT_NOTE"];
@@ -140,7 +147,8 @@ const TYPES = ["INVOICE", "QUOTE", "RECEIPT", "CREDIT_NOTE"];
 const businesses = ref({});
 const counters = ref({});
 const scan = ref({});
-const startAt = ref({});
+const draft = ref({}); // per sequence, before set-up: { prefix, pad, next }
+const fmt = (c) => (c && Number(c.next) > 0 ? formatNumber(c.prefix, c.next, c.pad) : "—");
 const admins = ref([]);
 const newAdmin = ref("");
 const editId = ref("ygp");
@@ -177,7 +185,11 @@ async function load() {
   for (const b of Object.values(businesses.value)) {
     for (const t of TYPES) {
       const key = `${b.id}_${t}`;
-      if (startAt.value[key] === undefined) startAt.value[key] = scan.value[b.prefixes?.[t]]?.suggestedNext ?? 1000;
+      if (!draft.value[key]) {
+        const prefix = b.prefixes?.[t] ?? "";
+        // Prefixed sequences continue from the highest existing number; others are entered by hand.
+        draft.value[key] = { prefix, pad: b.numberPad?.[t] ?? 0, next: prefix ? scan.value[prefix]?.suggestedNext ?? 1000 : null };
+      }
     }
   }
   const a = await getDocs(collection(db, "admins"));
@@ -194,14 +206,16 @@ onMounted(() => run(load));
 
 function setupCounter(b, t) {
   const key = `${b.id}_${t}`;
-  const prefix = b.prefixes?.[t];
-  const next = Number(startAt.value[key]);
-  if (!prefix || !(next > 0)) return (error.value = "Enter a starting number.");
-  if (!confirm(`Start ${DOC_TYPES[t]} numbers for ${b.name} at ${prefix}-${next}? This cannot be changed later.`)) return;
+  const d = draft.value[key];
+  const next = Number(d.next);
+  if (!(next > 0) || !Number.isInteger(next)) return (error.value = "Enter a whole starting number.");
+  if (d.prefix && !/^[A-Za-z0-9-]{1,12}$/.test(d.prefix)) return (error.value = "Prefix: letters, digits and dashes only.");
+  const first = formatNumber(d.prefix, next, d.pad);
+  if (!confirm(`Start ${DOC_TYPES[t]} numbers for ${b.name} at ${first}? This cannot be changed later.`)) return;
   run(async () => {
-    await initCounter(b.id, t, prefix, next);
+    await initCounter(b.id, t, d.prefix, next, d.pad);
     counters.value = await loadCounters();
-  }, `${prefix} numbering set up. Next: ${prefix}-${next}.`);
+  }, `${b.name} ${DOC_TYPES[t]} numbering set up. Next: ${first}.`);
 }
 
 function saveBiz() {
