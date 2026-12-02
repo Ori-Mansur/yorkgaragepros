@@ -23,6 +23,25 @@ import Chart from "chart.js/auto";
 
 const roiChartCanvas = ref(null);
 
+// Phones: the chart is ~310px wide, too narrow for the long project names on
+// one line (they were cut off on the left). Below this width, labels wrap onto
+// two lines at a slightly smaller size; wider screens are unchanged.
+const NARROW = 500;
+const wrapLabel = (label, max = 16) => {
+  const lines = [];
+  let line = "";
+  for (const word of String(label).split(" ")) {
+    if (line && (line + " " + word).length > max) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+};
+
 onMounted(() => {
   if (roiChartCanvas.value) {
     const ctx = roiChartCanvas.value.getContext("2d");
@@ -91,7 +110,11 @@ onMounted(() => {
           y: {
             grid: { display: false },
             ticks: {
-              font: { size: 13 },
+              font: (ctx) => ({ size: ctx.chart.width < NARROW ? 11 : 13 }),
+              callback(value) {
+                const label = this.getLabelForValue(value);
+                return this.chart.width < NARROW ? wrapLabel(label) : label;
+              },
             },
           },
         },
