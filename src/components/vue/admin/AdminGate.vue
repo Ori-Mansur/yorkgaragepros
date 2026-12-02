@@ -32,6 +32,8 @@
         <template v-if="business && allowed">
           <a :href="link('documents/')">Documents</a>
           <a :href="link('documents/new/')">+ New</a>
+          <a :href="link('customers/')">Customers</a>
+          <a :href="link('reports/leads/')">Leads</a>
           <a :href="link('presets/')">Presets</a>
           <a :href="link('pricing/')">Pricing</a>
           <a :href="link('numbering/')">Numbering</a>

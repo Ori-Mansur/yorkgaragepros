@@ -40,6 +40,11 @@ export function blankBusiness() {
     colorDark: "#1e293b",
     googleReviewUrl: "",
     homestarsUrl: "",
+    // Email: invoices, receipts and review requests always send with these.
+    emailFromAddress: "",
+    emailFromName: "",
+    receiptsInbox: "", // inbox / Gmail label to watch for supplier receipts (later)
+    leadSources: ["Google", "HomeStars", "Yelp", "Referral", "Website", "Flyer promo", "Other"],
     defaultNotes: "",
     defaultDepositPct: 0,
     prefixes: { INVOICE: "INV", QUOTE: "QTE", RECEIPT: "RCP", CREDIT_NOTE: "CN" },

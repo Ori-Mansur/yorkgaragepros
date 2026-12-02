@@ -84,6 +84,23 @@
 
       <section class="section-group">
         <label class="section-label">{{ docType === "RECEIPT" ? "Customer details" : "Bill to:" }}</label>
+        <div v-if="mode === 'new'" style="margin-bottom: 12px">
+          <div v-if="customer" class="banner" style="margin: 0">
+            Customer: <strong>{{ customer.clientName }}</strong> {{ customer.phone }}
+            <a :href="link(`customers/${customer.id}/`)" style="color: inherit; margin-left: 8px">open</a>
+            <button class="adm-btn small" style="margin-left: 8px" @click="clearCustomer">Change</button>
+          </div>
+          <template v-else>
+            <input v-model="customerQuery" placeholder="Find a customer: name, phone, email or address (or fill in below for a new one)" />
+            <div v-if="customerHits.length" class="summary-card" style="margin-top: 6px; padding: 8px">
+              <div v-for="c in customerHits" :key="c.id" class="adm-row" style="padding: 4px 0">
+                <button class="adm-btn small" @click="pickCustomer(c)">Use</button>
+                <span>{{ c.clientName }}</span>
+                <span class="muted" style="font-size: 12px">{{ c.phone }} {{ c.email }} {{ c.address }}</span>
+              </div>
+            </div>
+          </template>
+        </div>
         <div class="grid-layout">
           <input v-model="form.billTo.clientName" placeholder="Full Name / Business" required class="span-all" />
           <gmp-place-autocomplete
@@ -239,12 +256,20 @@
             <span class="field-hint">LEAD SOURCE</span>
             <select v-model="costing.leadSource" @change="onLeadSource">
               <option value="">Not set</option>
-              <option v-for="l in LEAD_SOURCES" :key="l" :value="l">{{ l }}</option>
+              <option v-for="l in leadSourcesOf(business)" :key="l" :value="l">{{ l }}</option>
             </select>
           </div>
           <div class="input-wrapper">
             <span class="field-hint">ACTUAL LEAD COST</span>
             <input v-model.number="costing.leadCost" type="number" step="0.01" min="0" />
+          </div>
+          <div class="input-wrapper" v-if="costing.leadSource">
+            <span class="field-hint">PLATFORM JOB / LEAD ID</span>
+            <input v-model="costing.leadPlatformId" placeholder="e.g. HomeStars lead #" />
+          </div>
+          <div class="input-wrapper" v-if="costing.leadSource">
+            <span class="field-hint">LINK TO THE LEAD</span>
+            <input v-model="costing.leadUrl" placeholder="https://" />
           </div>
           <div class="input-wrapper" v-for="(j, i) in costing.jobCosts" :key="i">
             <span class="field-hint">{{ j.label.toUpperCase() }} ({{ j.per === "door" ? "PER DOOR" : "PER JOB" }})</span>
@@ -351,9 +376,10 @@ import {
   storePdf,
 } from "../../js/admin/docService.js";
 import { buildDocumentPdf, pdfBlob } from "../../js/admin/pdf.js";
+import { createCustomer, findMatches, loadAllCustomers, loadBusinessCustomers } from "../../js/admin/customers.js";
 import { PRESET_CATEGORIES, loadPresets, presetToLines } from "../../js/admin/presets.js";
 import {
-  LEAD_SOURCES,
+  leadSourcesOf,
   computeProfit,
   doorPackageLines,
   doorPriceFromCost,
@@ -450,7 +476,50 @@ function addLines(lines) {
 
 // --- pricing settings, lead source and profit (internal)
 const pricing = ref(null);
-const costing = reactive({ leadSource: "", leadCost: 0, jobCosts: [] });
+const costing = reactive({ leadSource: "", leadCost: 0, leadPlatformId: "", leadUrl: "", jobCosts: [] });
+
+// --- customer (shared customer records; this business's list, or all for the owner)
+const customers = ref([]);
+const customer = ref(null);
+const customerQuery = ref("");
+const customerHits = computed(() => {
+  const s = customerQuery.value.trim().toLowerCase();
+  if (s.length < 2) return [];
+  const digits = s.replace(/\D/g, "");
+  return customers.value
+    .filter((c) => !c.mergedInto)
+    .filter((c) => [c.clientName, c.email, c.address, c.postalCode].join(" ").toLowerCase().includes(s) || (digits.length >= 3 && String(c.phone || "").replace(/\D/g, "").includes(digits)))
+    .slice(0, 8);
+});
+function pickCustomer(c) {
+  customer.value = c;
+  customerQuery.value = "";
+  form.billTo = { clientName: c.clientName || "", address: c.address || "", email: c.email || "", phone: c.phone || "" };
+}
+function clearCustomer() {
+  customer.value = null;
+}
+async function loadCustomers() {
+  const [mine, all] = await Promise.all([loadBusinessCustomers(form.bizId).catch(() => []), loadAllCustomers().catch(() => [])]);
+  const map = new Map([...all, ...mine].map((c) => [c.id, c]));
+  customers.value = [...map.values()];
+  const wanted = params.get("customer");
+  if (wanted && mode === "new") {
+    const c = customers.value.find((x) => x.id === wanted);
+    if (c) pickCustomer(c);
+  }
+}
+
+/** The customer for a new document: picked, an existing match you confirm, or a new record. */
+async function resolveCustomer() {
+  if (mode !== "new") return source.value?.customerId || null;
+  if (customer.value) return customer.value.id;
+  const matches = findMatches(customers.value, form.billTo).filter((m) => m.reasons.includes("phone") || m.reasons.includes("email"));
+  for (const m of matches) {
+    if (confirm(`${m.customer.clientName} is already a customer (same ${m.reasons.join(", ")}). Use that customer?`)) return m.customer.id;
+  }
+  return createCustomer(form.billTo, form.bizId);
+}
 async function loadPricingFor(bizId, keepCosting = false) {
   pricing.value = await loadPricing(bizId).catch(() => null);
   if (!keepCosting && pricing.value) {
@@ -547,6 +616,7 @@ onMounted(async () => {
     await loadPricingFor(form.bizId, mode === "revise");
     if (mode === "new") form.depositPct = Number(business.value.defaultDepositPct) || 0;
     if (mode !== "new") await loadSource(creditFor || replaces);
+    else await loadCustomers();
   } catch (e) {
     loadError.value = e.message;
   }
@@ -639,8 +709,10 @@ async function save() {
       saving.value = false;
       return;
     }
+    const customerId = await resolveCustomer();
     const { id } = await createDocument({
       ...form,
+      customerId,
       items: finalItems,
       type: docType.value,
       revisesDocId: mode === "credit" ? creditFor : null,

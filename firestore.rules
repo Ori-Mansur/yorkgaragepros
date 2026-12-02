@@ -170,6 +170,33 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ---- Customers: contact details shared across businesses. Readable by
+    // admins of a business the customer belongs to (bizIds). Never deleted
+    // (merges mark mergedInto). Per-business data lives in byBusiness/{bizId}.
+    function myBusinesses() {
+      return get(adminPath()).data.get('businesses', []);
+    }
+    match /customers/{cid} {
+      allow get: if seesAll() || (isAdmin() && resource.data.get('bizIds', []).hasAny(myBusinesses()));
+      allow list: if seesAll();
+      allow create: if stamped() && (seesAll()
+        || (isAdmin() && request.resource.data.bizIds.size() > 0 && request.resource.data.bizIds.hasOnly(myBusinesses())));
+      allow update: if stamped() && (seesAll()
+        || (isAdmin() && resource.data.get('bizIds', []).hasAny(myBusinesses())
+            && request.resource.data.get('bizIds', []).hasAll(resource.data.get('bizIds', []))));
+      allow delete: if false;
+
+      match /byBusiness/{bizId} {
+        allow read: if canBiz(bizId);
+        allow create, update: if canBiz(bizId) && stamped() && request.resource.data.bizId == bizId;
+        allow delete: if false;
+      }
+    }
+    // Customer list of one business: collection-group query filtered by bizId.
+    match /{path=**}/byBusiness/{bizId} {
+      allow read: if canBiz(bizOf(resource.data)) || seesAll();
+    }
+
     // ---- Settings migrations (backup of what was changed): owner only.
     match /migrations/{id} {
       allow read, create: if isOwner();

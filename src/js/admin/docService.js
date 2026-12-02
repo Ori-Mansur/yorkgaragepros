@@ -23,6 +23,7 @@ import { getBlob, ref as storageRef, uploadBytes } from "firebase/storage";
 import { db, storage } from "../firebase.js";
 import { currentUser, getAccess } from "../adminAuth.js";
 import { computeTotals, invoiceStatus, normalizeDoc, round2 } from "./money.js";
+import { customerLinker } from "./customers.js";
 
 // ---------------------------------------------------------------- helpers
 
@@ -200,6 +201,9 @@ export async function createDocument(input) {
     const moveSnaps = [];
     for (const id of movePaymentIds) moveSnaps.push(await tx.get(doc(db, "payments", id)));
     const saleNum = num; // a sales receipt's number is also its payment's receipt number
+    // Customer of this document (shared customer record, per-business link).
+    const linker = input.customerId && type !== "CREDIT_NOTE" ? customerLinker(tx, input.customerId, bizId) : null;
+    if (linker) await linker.reads();
 
     // ---- document
     const moved = moveSnaps.filter((s) => s.exists() && !s.data().voided);
@@ -269,6 +273,17 @@ export async function createDocument(input) {
       tx.set(doc(db, "documents", docRef.id, "private", "costing"), stamp({ ...cleanCosting(input.costing), bizId }));
     }
     num.commit();
+    if (linker) {
+      linker.writes({
+        docId: docRef.id,
+        type,
+        issueDate: input.issueDate,
+        leadSource: input.costing?.leadSource,
+        leadPlatformId: input.costing?.leadPlatformId,
+        leadUrl: input.costing?.leadUrl,
+        leadCost: input.costing?.leadCost,
+      });
+    }
 
     if (type === "RECEIPT") {
       // A sales receipt is paid in full on the spot: record that payment too,
@@ -465,6 +480,8 @@ export async function convertQuoteToInvoice(quoteId, { issueDate, dueDate, bizId
     const billSnap = await tx.get(doc(db, "documents", quoteId, "private", "billTo"));
     const costSnap = await tx.get(doc(db, "documents", quoteId, "private", "costing"));
     const num = await takeNumber(tx, q.bizId, "INVOICE");
+    const linker = q.customerId ? customerLinker(tx, q.customerId, q.bizId) : null;
+    if (linker) await linker.reads();
     const depSnaps = [];
     for (const id of deposits) depSnaps.push(await tx.get(doc(db, "payments", id)));
     const live = depSnaps.filter((s) => s.exists() && !s.data().voided);
@@ -497,6 +514,7 @@ export async function convertQuoteToInvoice(quoteId, { issueDate, dueDate, bizId
     if (costSnap.exists()) tx.set(doc(db, "documents", invRef.id, "private", "costing"), stamp({ ...cleanCosting(costSnap.data()), bizId: q.bizId }));
     num.commit();
     tx.update(qRef, stamp({ status: "converted", convertedTo: invRef.id, convertedToNumber: num.number }));
+    if (linker) linker.writes({ docId: invRef.id, type: "INVOICE", issueDate: issueDate || q.issueDate });
     for (const s of live) tx.update(s.ref, stamp({ invoiceId: invRef.id }));
     return { id: invRef.id, number: num.number };
   });
@@ -577,6 +595,8 @@ function cleanCosting(c) {
   const num = (v) => (v === null || v === undefined || v === "" ? null : round2(v));
   return {
     leadSource: c.leadSource || "",
+    leadPlatformId: String(c.leadPlatformId || "").trim(),
+    leadUrl: String(c.leadUrl || "").trim(),
     leadCost: num(c.leadCost) ?? 0,
     jobCosts: (c.jobCosts || []).map((j) => ({ label: String(j.label || ""), amount: num(j.amount) ?? 0, per: j.per === "job" ? "job" : "door" })),
     lines: (c.lines || []).map((l) => ({

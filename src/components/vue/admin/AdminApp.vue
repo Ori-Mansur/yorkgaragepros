@@ -25,6 +25,10 @@ const SCREENS = {
   presets: () => import("./PresetsPage.vue"),
   pricing: () => import("./PricingPage.vue"),
   numbering: () => import("./NumberingPage.vue"),
+  customers: () => import("./CustomersList.vue"),
+  customer: () => import("./CustomerDetail.vue"),
+  customerImport: () => import("./CustomerImport.vue"),
+  leadReport: () => import("./LeadReport.vue"),
   settings: () => import("./SettingsPage.vue"),
   overview: () => import("./OverviewPage.vue"),
   home: () => import("./AdminRedirect.vue"),
@@ -37,7 +41,7 @@ const view = defineAsyncComponent(SCREENS[props.screen] || SCREENS.home);
 const ownerOnly = OWNER_ONLY.includes(props.screen);
 const globalTitle = TITLES[props.screen] || "Admin";
 const viewProps = computed(() => {
-  if (props.screen === "document") return { id: props.id };
+  if (props.screen === "document" || props.screen === "customer") return { id: props.id };
   if (props.screen === "home" || props.screen === "redirect") return { target: props.redirect || "home", id: props.id };
   return {};
 });

@@ -21,7 +21,7 @@
         <div v-for="u in upgrades" :key="u.id" class="summary-card" style="margin-bottom: 12px">
           <strong>{{ u.name }}</strong> <span class="muted">(id {{ u.id }})</span>
           <div class="muted" style="font-size: 13px; margin: 6px 0">
-            Adds: {{ Object.keys(u.add).join(", ") }}<template v-if="u.add.slug">. URL: /admin/{{ u.add.slug }}/</template>
+            Adds: {{ Object.keys(u.add).join(", ") }}<template v-if="u.add.slug">. URL: /admin/{{ u.add.slug }}/</template><template v-if="u.add.emailFromAddress">. From address: {{ u.add.emailFromAddress }}</template>
           </div>
           <div v-if="u.add.features" class="adm-row" style="font-size: 13px">
             <label v-for="f in FEATURES" :key="f.key" class="adm-row" style="gap: 6px">
@@ -87,6 +87,25 @@
           </div>
           <label class="input-wrapper"><span class="field-hint">Default notes on new documents</span><textarea v-model="edit.defaultNotes" rows="2"></textarea></label>
 
+          <label class="section-label" style="margin-top: 8px">Email (invoices, receipts and review requests send with these)</label>
+          <div class="grid-layout">
+            <label class="input-wrapper"><span class="field-hint">From address</span><input v-model.trim="edit.emailFromAddress" placeholder="you@example.com" /></label>
+            <label class="input-wrapper"><span class="field-hint">From name</span><input v-model="edit.emailFromName" :placeholder="edit.name" /></label>
+            <label class="input-wrapper"><span class="field-hint">Reply-to address</span><input v-model.trim="edit.replyTo" :placeholder="edit.emailFromAddress || 'same as From'" /></label>
+            <label class="input-wrapper"><span class="field-hint">Inbox / label for supplier receipts (later)</span><input v-model.trim="edit.receiptsInbox" placeholder="e.g. Receipts/Supplier" /></label>
+          </div>
+          <p v-if="sendAsWarning" class="adm-msg">{{ sendAsWarning }}</p>
+          <div v-if="edit.id" class="adm-row">
+            <input v-model.trim="testTo" type="email" :placeholder="OWNER_EMAIL" style="width: 260px" />
+            <button class="adm-btn" :disabled="busy" @click="sendTest">Send test email</button>
+            <span v-if="testState" class="badge" :class="testState.state === 'SUCCESS' ? 'paid' : testState.state === 'ERROR' ? 'void' : 'open'">{{ testState.state }}</span>
+            <span v-if="testState?.error" class="muted" style="font-size: 12px">{{ testState.error }}</span>
+          </div>
+          <p v-if="edit.id" class="muted" style="font-size: 12px">The test uses the saved settings; save first. Check the "From" line of the email you receive.</p>
+
+          <label class="section-label" style="margin-top: 8px">Lead sources (one per line)</label>
+          <textarea v-model="leadSourcesText" rows="4"></textarea>
+
           <label class="section-label" style="margin-top: 8px">Features</label>
           <div class="adm-stack" style="font-size: 14px">
             <label v-for="f in FEATURES" :key="f.key" class="adm-row" style="gap: 8px"><input type="checkbox" v-model="edit.features[f.key]" /> {{ f.label }}</label>
@@ -112,6 +131,19 @@
             <button class="adm-btn primary" :disabled="busy" @click="saveBiz">{{ edit.id ? "Save" : "Add business" }}</button>
             <button class="adm-btn" @click="edit = null">Cancel</button>
           </div>
+        </div>
+      </section>
+
+      <!-- ===== Email account ===== -->
+      <section class="section-group">
+        <label class="section-label">Email account</label>
+        <p class="muted" style="margin-top: 0">
+          The Gmail account the Trigger Email extension sends with. A business can send as another address only if it is added in that Gmail
+          account under Settings &gt; Accounts &gt; "Send mail as"; otherwise Gmail shows this account as the sender.
+        </p>
+        <div class="adm-row">
+          <input v-model.trim="smtpAccount" type="email" placeholder="the Gmail address used by the extension" style="width: 300px" />
+          <button class="adm-btn" :disabled="busy" @click="saveSmtp">Save</button>
         </div>
       </section>
 
@@ -202,6 +234,9 @@ import {
   validateSlug,
 } from "../../../js/admin/businesses.js";
 import { DOC_TYPES } from "../../../js/admin/money.js";
+import { getDoc } from "firebase/firestore";
+import { deliveryState, sendTestEmail } from "../../../js/admin/mail.js";
+import { LEAD_SOURCES } from "../../../js/admin/pricing.js";
 
 const { businesses } = inject("admin");
 const list = computed(() => sortedBusinesses(businesses.value));
@@ -213,6 +248,20 @@ const upgrades = ref([]);
 const legacyCount = ref(0);
 const legacyOwner = ref("");
 const busy = ref(false);
+const smtpAccount = ref("");
+const testTo = ref("");
+const testState = ref(null);
+const leadSourcesText = computed({
+  get: () => (edit.value?.leadSources?.length ? edit.value.leadSources : LEAD_SOURCES).join("\n"),
+  set: (v) => (edit.value.leadSources = v.split("\n").map((x) => x.trim()).filter(Boolean)),
+});
+const sendAsWarning = computed(() => {
+  const from = String(edit.value?.emailFromAddress || "").toLowerCase();
+  const acct = smtpAccount.value.toLowerCase();
+  if (!from) return "No From address yet: emails for this business cannot be sent until it is set.";
+  if (acct && from !== acct) return `Gmail can only send as ${from} if it is set up in ${acct} under "Send mail as" (Gmail settings > Accounts). Otherwise Gmail will show ${acct} as the sender. Use "Send test email" to check.`;
+  return "";
+});
 const error = ref("");
 const notice = ref("");
 
@@ -246,7 +295,7 @@ async function loadAdmins() {
 
 /** Businesses created before the business routes are missing slug/features: propose additions from their data. */
 async function buildUpgrades() {
-  const need = list.value.filter((b) => !b.slug || !b.features || b.ownsLegacyRecords === undefined);
+  const need = list.value.filter((b) => !b.slug || !b.features || b.ownsLegacyRecords === undefined || (!b.emailFromAddress && b.replyTo));
   if (!need.length) return (upgrades.value = []);
   const [presetSnap, settingsSnap, docsSnap] = await Promise.all([
     getDocs(collection(db, "presets")),
@@ -281,12 +330,16 @@ async function buildUpgrades() {
       };
     }
     if (b.ownsLegacyRecords === undefined) add.ownsLegacyRecords = false;
+    // Emails now send with the business's own From address: start from its reply-to.
+    if (!b.emailFromAddress && b.replyTo) add.emailFromAddress = b.replyTo;
     return { id: b.id, name: b.name, add, before: b };
   });
 }
 
 onMounted(() =>
   run(async () => {
+    const e = await getDoc(doc(db, "settings", "email"));
+    smtpAccount.value = e.exists() ? e.data().smtpAccount || "" : "";
     await loadAdmins();
     await buildUpgrades();
   })
@@ -348,6 +401,24 @@ function saveBiz() {
     edit.value = null;
     await reloadBusinesses();
   }, `${e.name} saved.`);
+}
+
+function saveSmtp() {
+  run(() => setDoc(doc(db, "settings", "email"), { smtpAccount: smtpAccount.value, updatedAt: serverTimestamp(), updatedBy: currentUser().uid }, { merge: true }), "Email account saved.");
+}
+
+async function sendTest() {
+  const b = businesses.value[edit.value.id];
+  testState.value = null;
+  const ok = await run(async () => {
+    const r = await sendTestEmail(b, testTo.value || OWNER_EMAIL);
+    testState.value = { state: "PENDING", error: "", mailId: r.mailId };
+  }, `Test email queued as ${b.emailFromName || b.name} <${b.emailFromAddress}>.`);
+  if (!ok) return;
+  for (let i = 0; i < 10 && ["PENDING", "PROCESSING"].includes(testState.value.state); i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    testState.value = { ...(await deliveryState(testState.value.mailId)), mailId: testState.value.mailId };
+  }
 }
 
 function toggle(a, bizId, on) {

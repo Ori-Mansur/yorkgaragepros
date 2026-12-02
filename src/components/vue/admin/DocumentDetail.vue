@@ -75,12 +75,20 @@
               <span class="field-hint">LEAD SOURCE</span>
               <select v-model="cost.leadSource">
                 <option value="">Not set</option>
-                <option v-for="l in LEAD_SOURCES" :key="l" :value="l">{{ l }}</option>
+                <option v-for="l in leadSourcesOf(business)" :key="l" :value="l">{{ l }}</option>
               </select>
             </div>
             <div class="input-wrapper">
               <span class="field-hint">ACTUAL LEAD COST</span>
               <input v-model.number="cost.leadCost" type="number" step="0.01" min="0" />
+            </div>
+            <div class="input-wrapper" v-if="cost.leadSource">
+              <span class="field-hint">PLATFORM JOB / LEAD ID</span>
+              <input v-model="cost.leadPlatformId" />
+            </div>
+            <div class="input-wrapper" v-if="cost.leadSource">
+              <span class="field-hint">LINK TO THE LEAD</span>
+              <input v-model="cost.leadUrl" placeholder="https://" />
             </div>
             <div class="input-wrapper" v-for="(j, i) in cost.jobCosts" :key="i">
               <span class="field-hint">{{ j.label.toUpperCase() }} ({{ j.per === "door" ? "PER DOOR" : "PER JOB" }})</span>
@@ -269,7 +277,8 @@
         <label class="input-wrapper"><span class="field-hint">Subject</span><input v-model="mailDlg.subject" /></label>
         <label class="input-wrapper"><span class="field-hint">Message</span><textarea v-model="mailDlg.text" rows="9"></textarea></label>
         <p class="muted" style="font-size: 12px">
-          Sent from yorkgaragepros@gmail.com as "{{ business?.name }}", replies to {{ business?.replyTo }}. The PDF is
+          Sent as "{{ business?.emailFromName || business?.name }}" &lt;{{ business?.emailFromAddress || "no From address set: see Settings" }}&gt;, replies to
+          {{ business?.replyTo || business?.emailFromAddress }}. The PDF is
           generated now, saved as a new version and attached.
         </p>
         <p v-if="dlgError" class="adm-msg bad">{{ dlgError }}</p>
@@ -310,7 +319,7 @@ import {
   voidPayment,
 } from "../../../js/admin/docService.js";
 import { inject } from "vue";
-import { LEAD_SOURCES, computeProfit, loadPricing } from "../../../js/admin/pricing.js";
+import { computeProfit, leadSourcesOf, loadPricing } from "../../../js/admin/pricing.js";
 import { buildDocumentPdf, buildPaymentReceiptPdf, pdfBlob } from "../../../js/admin/pdf.js";
 import { defaultEmail, deliveryState, sendPdfEmail } from "../../../js/admin/mail.js";
 import {
@@ -337,7 +346,7 @@ const payDlg = ref(null);
 const mailDlg = ref(null);
 const voidDlg = ref(null);
 const delivery = ref({});
-const cost = ref({ leadSource: "", leadCost: 0, jobCosts: [] });
+const cost = ref({ leadSource: "", leadCost: 0, leadPlatformId: "", leadUrl: "", jobCosts: [] });
 const floor = ref(0);
 const profit = computed(() => {
   const x = d.value;
@@ -388,6 +397,8 @@ async function load() {
     cost.value = {
       leadSource: full.costing?.leadSource || "",
       leadCost: full.costing?.leadCost ?? 0,
+      leadPlatformId: full.costing?.leadPlatformId || "",
+      leadUrl: full.costing?.leadUrl || "",
       jobCosts: (full.costing?.jobCosts || pricing?.jobCosts || []).map((j) => ({ ...j })),
     };
     for (const s of full.sends) deliveryState(s.mailId).then((st) => (delivery.value = { ...delivery.value, [s.mailId]: st }));

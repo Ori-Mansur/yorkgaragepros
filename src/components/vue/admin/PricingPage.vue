@@ -172,7 +172,7 @@
 
         <label class="section-label" style="margin-top: 24px">Default lead cost per source</label>
         <div class="grid-layout">
-          <label v-for="src in LEAD_SOURCES" :key="src" class="input-wrapper">
+          <label v-for="src in leadSourcesOf(business)" :key="src" class="input-wrapper">
             <span class="field-hint">{{ src }}</span>
             <input type="number" step="0.01" min="0" v-model.number="pricing.leadCosts[src]" />
           </label>
@@ -189,7 +189,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { inject } from "vue";
 import { categoryLabel, loadPresets, updatePreset, updatePresetCost, updatePresetPrice } from "../../../js/admin/presets.js";
 import {
-  LEAD_SOURCES,
+  leadSourcesOf,
   checkStarterPriceList,
   doorPriceFromCost,
   loadPricing,

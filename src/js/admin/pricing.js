@@ -12,7 +12,9 @@ import { app, db } from "../firebase.js";
 import { currentUser } from "../adminAuth.js";
 import { round2 } from "./money.js";
 
-export const LEAD_SOURCES = ["Google", "HomeStars", "Referral", "Website", "Flyer promo", "Other"];
+// Default lead source list; each business can edit its own (Settings > Businesses).
+export const LEAD_SOURCES = ["Google", "HomeStars", "Yelp", "Referral", "Website", "Flyer promo", "Other"];
+export const leadSourcesOf = (business) => (business?.leadSources?.length ? business.leadSources : LEAD_SOURCES);
 
 // Neutral settings used until a business saves its own (no costs or margins here).
 export const EMPTY_PRICING = {
