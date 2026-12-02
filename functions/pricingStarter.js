@@ -18,6 +18,7 @@ const REGION = "northamerica-northeast2";
 
 const STARTING_PRICING = {
   ygp: {
+    profile: "doors",
     supplier: "Dornett",
     doorMarkup: 750, // package total = supplier cost + markup, rounded up
     roundTo: 50,
@@ -27,10 +28,23 @@ const STARTING_PRICING = {
     includedLines: ['Flush panel insulated R18 (2" thick)', "Hardware kit (hardware box, tracks, springs, weather stripping)"],
     delivery: { desc: "Delivery and removal of old door", price: 150 },
     jobCosts: [
-      { label: "Trailer / delivery", amount: 50, per: "door" },
+      { label: "Trailer / delivery", amount: 50, per: "job" },
       { label: "Disposal", amount: 10, per: "door" },
     ],
     leadCosts: { Google: 0, HomeStars: 50, Referral: 0, Website: 0, "Flyer promo": 0, Other: 0 },
+  },
+  // The Car Matcher: parts at cost + markup, labour hours x rate, oil changes.
+  // Blank (null) = not set yet; Admin > Pricing asks for it before it is used.
+  carmatcher: {
+    profile: "auto",
+    supplier: "",
+    profitFloorPerDoor: 0,
+    partsMarkup: { type: "percent", value: null },
+    partsRoundTo: 1,
+    labourRate: null,
+    oil: { supplier: "Costco", oilCost: null, oilCostUpdatedAtISO: null, filterCost: 20, markup: null, roundTo: 1, ecoFee: null },
+    jobCosts: [],
+    leadCosts: { Google: 0, HomeStars: 0, Referral: 0, Website: 0, "Flyer promo": 0, Other: 0 },
   },
 };
 
@@ -52,14 +66,11 @@ const DOORS = [
 
 // [name, selling price, cost, category, kind]   null = blank, filled in later
 const OPTIONS = [
-  ["14x40 window, clear", 100, 90, "option"],
-  ["14x40 window, frosted", 100, 90, "option"],
-  ["14x40 window, tinted", 105, 95, "option"],
-  ["07x41 window, frosted", 135, 120, "option"],
-  ["07x41 window, tinted", 135, 120, "option"],
-  ["07x64 window, frosted", 170, 155, "option"],
-  ["07x64 window, tinted", 170, 155, "option"],
-  ["Window inserts", 15, 10, "option"],
+  // Windows: one preset per size, any glass type, inserts included; price x quantity.
+  // 14x40 cost is $90-95 depending on glass: the higher figure keeps the profit check safe.
+  ["14x40 window", 100, 95, "option", "item", "14x40 window (any glass type, inserts included)"],
+  ["07x41 window", 135, 120, "option", "item", "07x41 window (any glass type, inserts included)"],
+  ["07x64 window", 175, 155, "option", "item", "07x64 window (any glass type, inserts included)"],
   ["Silent hardware upgrade, single door", 25, 20, "option"],
   ["Silent hardware upgrade, double door", 30, 25, "option"],
   ["Decorative hardware (A600 / carriage house)", 40, 30, "option"],
@@ -79,7 +90,31 @@ const OPTIONS = [
 const slug = (s) =>
   s.toLowerCase().replace(/"/g, "in").replace(/'/g, "ft").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
+const CARMATCHER = [
+  // [id suffix, name, description, kind, category, taxable]
+  ["service-oil-change", "Oil change", "Oil change (oil and filter)", "oilChange", "service", true],
+  ["labour-labour", "Labour", "Labour", "labour", "labour", true],
+  ["fee-eco-fee", "Eco fee", "Eco fee", "item", "fee", true],
+];
+
 function starterPresets(bizId) {
+  if (bizId === "carmatcher") {
+    return CARMATCHER.map(([suffix, name, description, kind, category, taxable]) => ({
+      id: `${bizId}-${suffix}`,
+      bizId,
+      kind,
+      name,
+      description,
+      price: null,
+      cost: null,
+      supplier: "",
+      costUpdatedAtISO: null,
+      taxable,
+      category,
+      isEmergencyRate: false,
+      active: true,
+    }));
+  }
   if (bizId !== "ygp") return [];
   const now = new Date().toISOString();
   const doors = DOORS.map(([size, cost, price]) => ({
@@ -98,12 +133,12 @@ function starterPresets(bizId) {
     isEmergencyRate: false,
     active: true,
   }));
-  const options = OPTIONS.map(([name, price, cost, category, kind = "item"]) => ({
+  const options = OPTIONS.map(([name, price, cost, category, kind = "item", description = ""]) => ({
     id: `${bizId}-${category}-${slug(name)}`,
     bizId,
     kind,
     name,
-    description: "",
+    description,
     price,
     cost,
     supplier: cost != null ? "Dornett" : "",

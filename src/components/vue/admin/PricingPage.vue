@@ -31,8 +31,9 @@
       <section class="section-group">
         <label class="section-label">Supplier price list</label>
         <p class="muted" style="margin-top: 0">
-          Change a cost and the screen shows the selling price it affects. Doors use the rule (cost + {{ money(pricing?.doorMarkup || 0) }}, rounded up to
-          {{ money(pricing?.roundTo || 0) }}, minus delivery/removal); options keep their current markup.
+          Change a cost and the screen shows the selling price it affects.
+          <template v-if="pricing?.profile === 'auto'">Parts use the parts markup below; other items keep their current markup.</template>
+          <template v-else>Doors use the rule (cost + {{ money(pricing?.doorMarkup || 0) }}, rounded up to {{ money(pricing?.roundTo || 0) }}, minus delivery/removal); options keep their current markup.</template>
         </p>
         <div class="adm-table-wrap">
           <table class="adm-table">
@@ -100,10 +101,45 @@
         <button class="adm-btn primary" style="margin-top: 10px" :disabled="busy" @click="saveBySize">Save prices by size</button>
       </section>
 
-      <!-- ===== Rules ===== -->
-      <section class="section-group" v-if="pricing">
-        <label class="section-label">Pricing rules</label>
+      <!-- ===== The Car Matcher rules ===== -->
+      <section class="section-group" v-if="pricing?.profile === 'auto'">
+        <label class="section-label">Parts, labour and oil changes</label>
         <div class="grid-layout">
+          <label class="input-wrapper">
+            <span class="field-hint">Default parts markup</span>
+            <div class="adm-row" style="flex-wrap: nowrap">
+              <select v-model="pricing.partsMarkup.type" style="width: 90px">
+                <option value="percent">%</option>
+                <option value="fixed">$</option>
+              </select>
+              <input type="number" step="0.01" min="0" v-model="pricing.partsMarkup.value" placeholder="not set" />
+            </div>
+          </label>
+          <label class="input-wrapper"><span class="field-hint">Round part prices up to ($)</span><input type="number" step="0.01" v-model.number="pricing.partsRoundTo" /></label>
+          <label class="input-wrapper"><span class="field-hint">Labour rate per hour ($)</span><input type="number" step="0.01" min="0" v-model="pricing.labourRate" placeholder="not set" /></label>
+        </div>
+        <label class="section-label" style="margin-top: 20px">Oil change</label>
+        <div class="grid-layout">
+          <label class="input-wrapper"><span class="field-hint">Oil supplier</span><input v-model="pricing.oil.supplier" placeholder="Costco" /></label>
+          <label class="input-wrapper">
+            <span class="field-hint">Oil cost (before tax and eco fee)</span>
+            <input type="number" step="0.01" min="0" v-model="pricing.oil.oilCost" placeholder="not set" />
+          </label>
+          <label class="input-wrapper"><span class="field-hint">Oil filter cost (most cars)</span><input type="number" step="0.01" min="0" v-model.number="pricing.oil.filterCost" /></label>
+          <label class="input-wrapper"><span class="field-hint">Oil change markup ($)</span><input type="number" step="0.01" min="0" v-model="pricing.oil.markup" placeholder="not set" /></label>
+          <label class="input-wrapper"><span class="field-hint">Round oil change price up to ($)</span><input type="number" step="0.01" v-model.number="pricing.oil.roundTo" /></label>
+          <label class="input-wrapper"><span class="field-hint">Eco fee (own line)</span><input type="number" step="0.01" min="0" v-model="pricing.oil.ecoFee" placeholder="not set" /></label>
+        </div>
+        <p class="muted" style="font-size: 13px">
+          Oil cost last updated: {{ pricing.oil.oilCostUpdatedAtISO ? pricing.oil.oilCostUpdatedAtISO.slice(0, 10) : "never" }}.
+          Oil change price now: <strong>{{ oilNow == null ? "set the oil cost and markup" : money(oilNow) }}</strong> (updates on new quotes when you change the oil cost).
+        </p>
+      </section>
+
+      <!-- ===== Rules ===== -->
+      <section class="section-group" v-if="pricing && pricing.profile !== 'auto'">
+        <label class="section-label">{{ pricing.profile === "auto" ? "General" : "Pricing rules" }}</label>
+        <div class="grid-layout" v-if="pricing.profile !== 'auto'">
           <label class="input-wrapper"><span class="field-hint">Supplier</span><input v-model="pricing.supplier" /></label>
           <label class="input-wrapper"><span class="field-hint">Door markup over cost ($)</span><input type="number" v-model.number="pricing.doorMarkup" /></label>
           <label class="input-wrapper"><span class="field-hint">Round up to nearest ($)</span><input type="number" v-model.number="pricing.roundTo" /></label>
@@ -113,7 +149,7 @@
           <label class="input-wrapper"><span class="field-hint">Delivery / removal line</span><input v-model="pricing.delivery.desc" /></label>
           <label class="input-wrapper"><span class="field-hint">Delivery / removal price ($)</span><input type="number" v-model.number="pricing.delivery.price" /></label>
         </div>
-        <label class="input-wrapper" style="margin-top: 12px">
+        <label class="input-wrapper" style="margin-top: 12px" v-if="pricing.profile !== 'auto'">
           <span class="field-hint">Included with every door at $0 (one per line)</span>
           <textarea v-model="includedText" rows="3"></textarea>
         </label>
@@ -155,7 +191,16 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { loadBusinesses, sortedBusinesses } from "../../../js/admin/businesses.js";
 import { categoryLabel, loadPresets, updatePreset, updatePresetCost, updatePresetPrice } from "../../../js/admin/presets.js";
-import { LEAD_SOURCES, checkStarterPriceList, doorPriceFromCost, loadPricing, loadStarterPriceList, savePricing, suggestedPrice } from "../../../js/admin/pricing.js";
+import {
+  LEAD_SOURCES,
+  checkStarterPriceList,
+  doorPriceFromCost,
+  loadPricing,
+  loadStarterPriceList,
+  oilChangePrice,
+  savePricing,
+  suggestedPrice,
+} from "../../../js/admin/pricing.js";
 import { money, round2 } from "../../../js/admin/money.js";
 
 const params = new URLSearchParams(window.location.search);
@@ -179,7 +224,7 @@ const toNum = (v) => (v === "" || v === null || v === undefined ? null : round2(
 // Supplier items: door packages, and anything with a cost or in the door option/opener groups.
 const costRows = computed(() =>
   mine.value
-    .filter((p) => p.kind === "door" || p.cost != null || ["option", "opener"].includes(p.category))
+    .filter((p) => p.kind === "door" || p.cost != null || ["option", "opener", "parts"].includes(p.category))
     .map((p) => {
       const draft = toNum(drafts.value[p.id]);
       const costChanged = draft !== (p.cost ?? null);
@@ -194,6 +239,9 @@ const sizes = computed(() => {
   bySize.value.forEach((p) => Object.keys(p.priceBySize || {}).forEach((k) => s.includes(k) || s.push(k)));
   return s;
 });
+const loadedOilCost = ref(null);
+const blankToNull = (v) => (v === "" || v === undefined ? null : v === null ? null : Number(v));
+const oilNow = computed(() => (pricing.value ? oilChangePrice({ ...pricing.value, oil: { ...pricing.value.oil, oilCost: blankToNull(pricing.value.oil.oilCost), markup: blankToNull(pricing.value.oil.markup) } }) : null));
 const ruleMismatch = computed(() =>
   pricing.value ? mine.value.filter((p) => p.kind === "door" && p.cost != null && doorPriceFromCost(p.cost, pricing.value) !== p.price) : []
 );
@@ -209,6 +257,7 @@ async function load() {
     businesses.value = b;
     presets.value = list;
     pricing.value = pr;
+    loadedOilCost.value = pr.oil?.oilCost ?? null;
     starter.value = await checkStarterPriceList(bizId.value).catch(() => null);
     drafts.value = Object.fromEntries(list.map((p) => [p.id, p.cost ?? ""]));
     sizeDrafts.value = Object.fromEntries(list.filter((p) => p.kind === "bySize").map((p) => [p.id, { ...(p.priceBySize || {}) }]));
@@ -272,7 +321,13 @@ function saveBySize() {
 }
 
 function saveRules() {
-  run(() => savePricing(bizId.value, pricing.value), "Pricing settings saved. They apply to new quotes.");
+  const pr = structuredClone(pricing.value);
+  // Blank boxes = "not set yet".
+  pr.partsMarkup.value = blankToNull(pr.partsMarkup.value);
+  pr.labourRate = blankToNull(pr.labourRate);
+  for (const k of ["oilCost", "markup", "ecoFee"]) pr.oil[k] = blankToNull(pr.oil[k]);
+  if (pr.oil.oilCost !== loadedOilCost.value) pr.oil.oilCostUpdatedAtISO = new Date().toISOString();
+  run(() => savePricing(bizId.value, pr), "Pricing settings saved. They apply to new quotes.");
 }
 
 function loadStarter() {

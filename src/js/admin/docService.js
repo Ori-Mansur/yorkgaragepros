@@ -533,7 +533,15 @@ function cleanCosting(c) {
     leadSource: c.leadSource || "",
     leadCost: num(c.leadCost) ?? 0,
     jobCosts: (c.jobCosts || []).map((j) => ({ label: String(j.label || ""), amount: num(j.amount) ?? 0, per: j.per === "job" ? "job" : "door" })),
-    lines: (c.lines || []).map((l) => ({ cost: num(l.cost), kind: l.kind || "", size: l.size || "" })),
+    lines: (c.lines || []).map((l) => ({
+      cost: num(l.cost),
+      kind: l.kind || "",
+      size: l.size || "",
+      supplier: l.supplier || "",
+      partNumber: l.partNumber || "",
+      labourIncluded: num(l.labourIncluded),
+    })),
+    labourShown: c.labourShown !== false,
     profitFloorPerDoor: num(c.profitFloorPerDoor) ?? 0,
     summary: c.summary || null,
   };

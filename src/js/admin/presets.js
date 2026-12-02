@@ -17,7 +17,7 @@ import {
 import { db } from "../firebase.js";
 import { currentUser } from "../adminAuth.js";
 import { round2 } from "./money.js";
-import { doorPackageLines } from "./pricing.js";
+import { doorPackageLines, labourLine, oilChangeLines } from "./pricing.js";
 
 export const PRESET_CATEGORIES = [
   { value: "door", label: "Doors (package)" },
@@ -27,6 +27,9 @@ export const PRESET_CATEGORIES = [
   { value: "repair", label: "Repair" },
   { value: "parts", label: "Parts" },
   { value: "service_call", label: "Service call" },
+  { value: "service", label: "Auto service" },
+  { value: "labour", label: "Labour" },
+  { value: "fee", label: "Fees" },
 ];
 
 export const categoryLabel = (v) => PRESET_CATEGORIES.find((c) => c.value === v)?.label || v || "Other";
@@ -48,7 +51,7 @@ function clean(p) {
   const cost = optMoney(p.cost);
   if (cost !== null && !(cost >= 0)) throw new Error("Cost must be 0 or more (or blank).");
   if (!PRESET_CATEGORIES.some((c) => c.value === p.category)) throw new Error("Choose a category.");
-  const kind = ["item", "door", "bySize"].includes(p.kind) ? p.kind : "item";
+  const kind = ["item", "door", "bySize", "oilChange", "labour"].includes(p.kind) ? p.kind : "item";
   if (kind === "door" && !String(p.size || "").trim()) throw new Error("A door package needs a size, e.g. 8x7.");
   const out = {
     bizId: p.bizId,
@@ -133,6 +136,9 @@ export async function deletePreset(id) {
 export function presetToLines(p, pricing, { size } = {}) {
   if (p.kind === "door") return doorPackageLines({ size: p.size, price: p.price, cost: p.cost, presetId: p.id }, pricing);
   const text = p.description || p.name;
+  // Oil change: price from the current oil cost + filter + markup (Admin > Pricing).
+  if (p.kind === "oilChange") return oilChangeLines(pricing, { presetId: p.id, desc: text });
+  if (p.kind === "labour") return [labourLine(pricing, { desc: text, presetId: p.id, rate: p.price ?? undefined })];
   if (p.kind === "bySize") {
     const price = size ? p.priceBySize?.[size] ?? null : null;
     return [{ desc: size ? `${text} (${size})` : text, qty: 1, price: price ?? 0, priceMissing: price == null, taxable: p.taxable !== false, presetId: p.id, kind: "option", cost: null }];
@@ -144,7 +150,7 @@ export function presetToLines(p, pricing, { size } = {}) {
     priceMissing: p.price == null,
     taxable: p.taxable !== false,
     presetId: p.id,
-    kind: p.category === "door" ? "door" : "option",
+    kind: { door: "door", fee: "fee", parts: "part", labour: "labour", service: "service" }[p.category] || "option",
     cost: p.cost ?? null,
   }];
 }

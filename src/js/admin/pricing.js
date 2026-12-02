@@ -16,6 +16,7 @@ export const LEAD_SOURCES = ["Google", "HomeStars", "Referral", "Website", "Flye
 
 // Neutral settings used until a business saves its own (no costs or margins here).
 export const EMPTY_PRICING = {
+  profile: "", // "doors" (York Garage Pros) or "auto" (The Car Matcher)
   supplier: "",
   doorMarkup: 0,
   roundTo: 50,
@@ -26,6 +27,11 @@ export const EMPTY_PRICING = {
   delivery: { desc: "", price: 0 },
   jobCosts: [],
   leadCosts: Object.fromEntries(LEAD_SOURCES.map((src) => [src, 0])),
+  // auto profile
+  partsMarkup: { type: "percent", value: null },
+  partsRoundTo: 1,
+  labourRate: null,
+  oil: { supplier: "", oilCost: null, oilCostUpdatedAtISO: null, filterCost: 20, markup: null, roundTo: 1, ecoFee: null },
 };
 
 const settingsId = (bizId) => `pricing_${bizId}`;
@@ -35,7 +41,17 @@ export async function loadPricing(bizId) {
   const snap = await getDoc(doc(db, "settings", settingsId(bizId)));
   const start = structuredClone(EMPTY_PRICING);
   const saved = snap.exists() ? snap.data() : {};
-  return { ...start, ...saved, delivery: { ...start.delivery, ...(saved.delivery || {}) }, leadCosts: { ...start.leadCosts, ...(saved.leadCosts || {}) }, saved: snap.exists() };
+  const out = {
+    ...start,
+    ...saved,
+    delivery: { ...start.delivery, ...(saved.delivery || {}) },
+    leadCosts: { ...start.leadCosts, ...(saved.leadCosts || {}) },
+    partsMarkup: { ...start.partsMarkup, ...(saved.partsMarkup || {}) },
+    oil: { ...start.oil, ...(saved.oil || {}) },
+    saved: snap.exists(),
+  };
+  if (!out.profile) out.profile = bizId === "ygp" ? "doors" : "auto";
+  return out;
 }
 
 export async function savePricing(bizId, data) {
@@ -72,10 +88,132 @@ export function optionPriceFromCost(newCost, preset) {
   return round2(Number(newCost) + (Number(preset.price) - Number(preset.cost)));
 }
 
+/** Parts (The Car Matcher): cost + default parts markup (% or $), rounded up. */
+export function partPriceFromCost(cost, pricing) {
+  const m = pricing?.partsMarkup;
+  if (cost == null || cost === "" || !(Number(cost) >= 0) || m?.value == null || m.value === "") return null;
+  const raw = m.type === "fixed" ? Number(cost) + Number(m.value) : Number(cost) * (1 + Number(m.value) / 100);
+  return round2(roundUp(round2(raw), Number(pricing.partsRoundTo) || 0.01));
+}
+
 /** Suggested new selling price for a preset after a cost change (null = no rule). */
 export function suggestedPrice(preset, newCost, pricing) {
   if (preset.kind === "door") return doorPriceFromCost(newCost, pricing);
+  if (pricing?.profile === "auto" && preset.category === "parts") return partPriceFromCost(newCost, pricing);
   return optionPriceFromCost(newCost, preset);
+}
+
+// ------------------------------------------------------------ The Car Matcher
+
+/** Oil change price = oil cost + filter cost + markup, rounded up. Null until both are set. */
+export function oilChangePrice(pricing, { oilCost, filterCost } = {}) {
+  const o = pricing?.oil || {};
+  const oil = oilCost ?? o.oilCost;
+  const filter = filterCost ?? o.filterCost;
+  if (oil == null || oil === "" || o.markup == null || o.markup === "") return null;
+  return round2(roundUp(Number(oil) + Number(filter || 0) + Number(o.markup), Number(o.roundTo) || 0.01));
+}
+
+/** Oil change line (+ eco fee line). Costs are internal; the eco fee is passed through at cost. */
+export function oilChangeLines(pricing, { oilCost, filterCost, price, ecoFee, presetId = null, desc } = {}) {
+  const o = pricing?.oil || {};
+  const oil = oilCost ?? o.oilCost;
+  const filter = filterCost ?? o.filterCost ?? 0;
+  const p = price ?? oilChangePrice(pricing, { oilCost: oil, filterCost: filter });
+  const lines = [
+    {
+      desc: desc || "Oil change (oil and filter)",
+      qty: 1,
+      price: p == null ? 0 : round2(p),
+      priceMissing: p == null,
+      taxable: true,
+      kind: "service",
+      cost: oil == null || oil === "" ? null : round2(Number(oil) + Number(filter)),
+      ...(presetId ? { presetId } : {}),
+    },
+  ];
+  const fee = ecoFee ?? o.ecoFee;
+  if (fee != null && fee !== "" && Number(fee) > 0) {
+    // Eco fee: its own line; HST applies to it like the rest of the sale.
+    lines.push({ desc: "Eco fee", qty: 1, price: round2(fee), taxable: true, kind: "fee", cost: round2(fee) });
+  }
+  return lines;
+}
+
+export function labourLine(pricing, { hours = 1, rate, desc = "Labour", presetId = null } = {}) {
+  const r = rate ?? pricing?.labourRate;
+  return {
+    desc,
+    qty: Number(hours) || 0,
+    price: r == null || r === "" ? 0 : round2(r),
+    priceMissing: r == null || r === "",
+    taxable: true,
+    kind: "labour",
+    cost: 0,
+    ...(presetId ? { presetId } : {}),
+  };
+}
+
+/** One-off part: "Brake pads - 2014 Honda Civic (Part # 123)"; supplier and cost stay internal. */
+export function partLine(pricing, { description, vehicle, partNumber, supplier, cost, qty = 1, price }) {
+  const p = price ?? partPriceFromCost(cost, pricing);
+  const desc = [String(description || "").trim(), String(vehicle || "").trim()].filter(Boolean).join(" - ") + (partNumber ? ` (Part # ${String(partNumber).trim()})` : "");
+  return {
+    desc,
+    qty: Number(qty) || 1,
+    price: p == null ? 0 : round2(p),
+    priceMissing: p == null,
+    taxable: true,
+    kind: "part",
+    cost: cost == null || cost === "" ? null : round2(cost),
+    supplier: String(supplier || "").trim(),
+    partNumber: String(partNumber || "").trim(),
+  };
+}
+
+/**
+ * Fold labour into the part prices (when the customer should not see labour
+ * separately). The labour total is shared across part lines in proportion to
+ * their value; each part becomes one line ("2 x Brake pads ...") so the
+ * document total stays exactly the same. Returns { lines, error }.
+ */
+export function foldLabour(lines) {
+  const labour = lines.filter((l) => l.kind === "labour");
+  if (!labour.length) return { lines, error: "" };
+  const labourTotal = round2(labour.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0));
+  const parts = lines.filter((l) => l.kind === "part" || l.kind === "service");
+  if (!parts.length) return { lines, error: "There is no part line to fold the labour into." };
+  if (labour.some((l) => l.taxable === false) !== parts.some((l) => l.taxable === false)) {
+    return { lines, error: "Labour and parts have different HST settings, so labour cannot be folded in." };
+  }
+  const totals = parts.map((l) => round2((Number(l.qty) || 0) * (Number(l.price) || 0)));
+  const sum = totals.reduce((a, b) => a + b, 0);
+  let given = 0;
+  const shares = totals.map((t, i) => {
+    if (i === totals.length - 1) return round2(labourTotal - given);
+    const share = sum > 0 ? round2((labourTotal * t) / sum) : round2(labourTotal / totals.length);
+    given = round2(given + share);
+    return share;
+  });
+  const out = [];
+  for (const l of lines) {
+    if (l.kind === "labour") continue;
+    const i = parts.indexOf(l);
+    if (i < 0) {
+      out.push(l);
+      continue;
+    }
+    const qty = Number(l.qty) || 0;
+    out.push({
+      ...l,
+      desc: qty === 1 ? l.desc : `${qty} x ${l.desc}`,
+      qty: 1,
+      price: round2(totals[i] + shares[i]),
+      cost: l.cost == null ? null : round2(Number(l.cost) * qty),
+      labourIncluded: shares[i],
+    });
+  }
+  return { lines: out, error: "" };
 }
 
 /** 8 ft 0 in x 6 ft 9 in -> 8x6'9" ; 10'6" x 7 -> 10'6"x7 */
@@ -120,9 +258,11 @@ export function computeProfit({ lines = [], discount = 0, leadCost = 0, jobCosts
   const subtotal = round2(lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0));
   const revenue = round2(subtotal - (Number(discount) || 0));
   const doors = lines.filter((l) => l.kind === "door").reduce((s, l) => s + (Number(l.qty) || 0), 0);
-  const goodsCost = round2(lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.cost) || 0), 0));
+  // Fees (e.g. eco fee) are passed through: without a cost they count at their price.
+  const lineCost = (l) => (l.cost == null || l.cost === "" ? (l.kind === "fee" ? Number(l.price) || 0 : 0) : Number(l.cost));
+  const goodsCost = round2(lines.reduce((s, l) => s + (Number(l.qty) || 0) * lineCost(l), 0));
   const missingCost = lines
-    .filter((l) => (l.cost == null || l.cost === "") && Number(l.price) > 0 && !["delivery", "included"].includes(l.kind))
+    .filter((l) => (l.cost == null || l.cost === "") && Number(l.price) > 0 && !["delivery", "included", "labour", "fee"].includes(l.kind))
     .map((l) => l.desc);
   const jobCostTotal = round2(
     jobCosts.reduce((s, j) => s + (Number(j.amount) || 0) * (j.per === "door" ? Math.max(doors, 1) : 1), 0)

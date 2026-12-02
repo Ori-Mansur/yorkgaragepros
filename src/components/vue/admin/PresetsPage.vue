@@ -97,6 +97,8 @@
               <option value="item">Single line</option>
               <option value="door">Door package (door + included + delivery)</option>
               <option value="bySize">Price by door size</option>
+              <option value="oilChange">Oil change (price from oil cost, Pricing screen)</option>
+              <option value="labour">Labour (hours x rate)</option>
             </select>
           </label>
           <label v-if="editing.kind === 'door'" class="input-wrapper"><span class="field-hint">Door size</span><input v-model="editing.size" placeholder="9x7" /></label>

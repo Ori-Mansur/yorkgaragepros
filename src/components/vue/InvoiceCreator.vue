@@ -147,7 +147,53 @@
           <button class="remove-btn" @click="removeItem(index)" title="Remove">✕</button>
         </div>
         <button class="add-btn" @click="addItem">+ ADD LINE ITEM</button>
-        <button v-if="mode !== 'credit' && pricing?.doorMarkup" class="add-btn" style="margin-top: 8px" @click="custom.open = !custom.open">
+        <!-- The Car Matcher: oil change, one-off parts, labour -->
+        <template v-if="mode !== 'credit' && pricing?.profile === 'auto'">
+          <div class="adm-row" style="margin-top: 8px">
+            <button class="adm-btn" @click="auto.panel = auto.panel === 'oil' ? '' : 'oil'">+ Oil change</button>
+            <button class="adm-btn" @click="auto.panel = auto.panel === 'part' ? '' : 'part'">+ Custom part</button>
+            <button class="adm-btn" @click="auto.panel = auto.panel === 'labour' ? '' : 'labour'">+ Labour</button>
+            <label class="taxable-toggle" style="margin-left: auto">
+              <input type="checkbox" v-model="form.labourShown" /> Show labour as its own line
+            </label>
+          </div>
+          <div v-if="auto.panel === 'oil'" class="summary-card" style="margin-top: 12px">
+            <div class="grid-layout">
+              <div class="input-wrapper"><span class="field-hint">OIL COST ({{ (pricing.oil?.supplier || "SUPPLIER").toUpperCase() }}, PRE-TAX, NO ECO FEE)</span><input v-model.number="auto.oilCost" type="number" step="0.01" min="0" /></div>
+              <div class="input-wrapper"><span class="field-hint">OIL FILTER COST</span><input v-model.number="auto.filterCost" type="number" step="0.01" min="0" /></div>
+              <div class="input-wrapper"><span class="field-hint">PRICE</span><input v-model.number="auto.oilPrice" type="number" step="0.01" min="0" :placeholder="oilSuggested == null ? 'set markup in Pricing' : String(oilSuggested)" /></div>
+              <div class="input-wrapper"><span class="field-hint">ECO FEE (OWN LINE)</span><input v-model.number="auto.ecoFee" type="number" step="0.01" min="0" /></div>
+            </div>
+            <p class="hint">Price = oil + filter + {{ money(pricing.oil?.markup || 0) }} markup. Change the filter for odd vehicles, or type a price to override.</p>
+            <button class="add-btn" style="margin-top: 8px" @click="addOilChange">ADD OIL CHANGE</button>
+          </div>
+          <div v-if="auto.panel === 'part'" class="summary-card" style="margin-top: 12px">
+            <div class="grid-layout">
+              <div class="input-wrapper span-all"><span class="field-hint">PART (SHOWN TO CUSTOMER)</span><input v-model="auto.partDesc" placeholder="Front brake pads" /></div>
+              <div class="input-wrapper"><span class="field-hint">VEHICLE (YEAR / MAKE / MODEL)</span><input v-model="auto.vehicle" placeholder="2014 Honda Civic" /></div>
+              <div class="input-wrapper"><span class="field-hint">PART NUMBER</span><input v-model="auto.partNumber" /></div>
+              <div class="input-wrapper"><span class="field-hint">SUPPLIER (INTERNAL)</span><input v-model="auto.supplier" /></div>
+              <div class="input-wrapper"><span class="field-hint">MY COST (INTERNAL)</span><input v-model.number="auto.partCost" type="number" step="0.01" min="0" /></div>
+              <div class="input-wrapper"><span class="field-hint">QTY</span><input v-model.number="auto.partQty" type="number" min="1" /></div>
+              <div class="input-wrapper"><span class="field-hint">PRICE EACH</span><input v-model.number="auto.partPrice" type="number" step="0.01" min="0" :placeholder="partSuggested == null ? 'set markup in Pricing' : String(partSuggested)" /></div>
+            </div>
+            <p class="hint" v-if="partSuggested != null">Suggested {{ money(partSuggested) }} = cost + parts markup. Type a price to override.</p>
+            <button class="add-btn" style="margin-top: 8px" @click="addPart">ADD PART</button>
+          </div>
+          <div v-if="auto.panel === 'labour'" class="summary-card" style="margin-top: 12px">
+            <div class="grid-layout">
+              <div class="input-wrapper"><span class="field-hint">HOURS</span><input v-model.number="auto.hours" type="number" step="0.25" min="0" /></div>
+              <div class="input-wrapper"><span class="field-hint">RATE / HOUR</span><input v-model.number="auto.rate" type="number" step="0.01" min="0" /></div>
+            </div>
+            <button class="add-btn" style="margin-top: 8px" @click="addLabour">ADD LABOUR</button>
+          </div>
+          <p v-if="!form.labourShown && foldPreview.error" class="banner bad" style="margin-top: 12px">{{ foldPreview.error }}</p>
+          <p v-else-if="!form.labourShown && form.items.some((i) => i.kind === 'labour')" class="hint">
+            The customer will not see a labour line: labour is added into the part prices (same total).
+          </p>
+        </template>
+
+        <button v-if="mode !== 'credit' && pricing?.profile === 'doors'" class="add-btn" style="margin-top: 8px" @click="custom.open = !custom.open">
           {{ custom.open ? "CLOSE CUSTOM SIZE" : "+ CUSTOM SIZE DOOR" }}
         </button>
         <div v-if="custom.open" class="summary-card" style="margin-top: 12px">
@@ -307,7 +353,20 @@ import {
 } from "../../js/admin/docService.js";
 import { buildDocumentPdf, pdfBlob } from "../../js/admin/pdf.js";
 import { PRESET_CATEGORIES, loadPresets, presetToLines } from "../../js/admin/presets.js";
-import { LEAD_SOURCES, computeProfit, doorPackageLines, doorPriceFromCost, loadPricing, sizeLabel } from "../../js/admin/pricing.js";
+import {
+  LEAD_SOURCES,
+  computeProfit,
+  doorPackageLines,
+  doorPriceFromCost,
+  foldLabour,
+  labourLine,
+  loadPricing,
+  oilChangeLines,
+  oilChangePrice,
+  partLine,
+  partPriceFromCost,
+  sizeLabel,
+} from "../../js/admin/pricing.js";
 import { computeTotals, money, PAYMENT_METHODS, round2, todayISO } from "../../js/admin/money.js";
 
 // --- mode from the URL: new | credit (?creditFor=id) | revise (?replaces=id)
@@ -341,6 +400,7 @@ const form = reactive({
   discountValue: 0,
   hstEnabled: true,
   reason: "",
+  labourShown: true,
   items: [{ desc: "Spring", qty: 1, price: 325, taxable: true }],
 });
 
@@ -410,6 +470,45 @@ const profit = computed(() =>
     floor: pricing.value?.profitFloorPerDoor ?? 0,
   })
 );
+
+// --- The Car Matcher: oil change, one-off parts, labour (costs stay internal)
+const auto = reactive({ panel: "", oilCost: null, filterCost: null, oilPrice: null, ecoFee: null, partDesc: "", vehicle: "", partNumber: "", supplier: "", partCost: null, partQty: 1, partPrice: null, hours: 1, rate: null });
+const blank = (v) => v === null || v === undefined || v === "";
+function resetAuto() {
+  const o = pricing.value?.oil || {};
+  Object.assign(auto, { oilCost: o.oilCost ?? null, filterCost: o.filterCost ?? 20, oilPrice: null, ecoFee: o.ecoFee ?? null, partDesc: "", vehicle: "", partNumber: "", supplier: "", partCost: null, partQty: 1, partPrice: null, hours: 1, rate: pricing.value?.labourRate ?? null });
+}
+watch(() => auto.panel, (v, old) => v && v !== old && resetAuto());
+const oilSuggested = computed(() => oilChangePrice(pricing.value, { oilCost: blank(auto.oilCost) ? undefined : auto.oilCost, filterCost: blank(auto.filterCost) ? undefined : auto.filterCost }));
+const partSuggested = computed(() => partPriceFromCost(auto.partCost, pricing.value));
+function addOilChange() {
+  addLines(oilChangeLines(pricing.value, {
+    oilCost: blank(auto.oilCost) ? undefined : auto.oilCost,
+    filterCost: blank(auto.filterCost) ? undefined : auto.filterCost,
+    price: blank(auto.oilPrice) ? undefined : auto.oilPrice,
+    ecoFee: blank(auto.ecoFee) ? 0 : auto.ecoFee,
+  }));
+  auto.panel = "";
+}
+function addPart() {
+  if (!String(auto.partDesc).trim()) return (errorText.value = "Enter the part description.");
+  addLines([partLine(pricing.value, {
+    description: auto.partDesc,
+    vehicle: auto.vehicle,
+    partNumber: auto.partNumber,
+    supplier: auto.supplier,
+    cost: auto.partCost,
+    qty: auto.partQty,
+    price: blank(auto.partPrice) ? undefined : auto.partPrice,
+  })]);
+  auto.panel = "";
+}
+function addLabour() {
+  addLines([labourLine(pricing.value, { hours: auto.hours, rate: blank(auto.rate) ? undefined : auto.rate })]);
+  auto.panel = "";
+}
+// What the customer will see when labour is folded into the part prices.
+const foldPreview = computed(() => (form.labourShown ? { lines: form.items, error: "" } : foldLabour(form.items)));
 
 // --- custom size door: price = supplier cost + markup, rounded up (override allowed)
 const custom = reactive({ open: false, wFt: 8, wIn: 0, hFt: 7, hIn: 0, cost: null, override: null, lowHeadroom: false, highLift: false, verticalLift: false });
@@ -520,6 +619,7 @@ function validate() {
   if (mode !== "new" && !form.reason.trim()) return "Please enter a reason.";
   const missing = form.items.filter((i) => i.priceMissing).map((i) => i.desc);
   if (missing.length) return `Set the price for: ${missing.join(", ")}.`;
+  if (!form.labourShown && foldPreview.value.error) return foldPreview.value.error;
   if (mode === "credit" && source.value && totals.value.total > source.value.total - (source.value.creditTotal || 0) + 0.004) {
     return "The credit is larger than the invoice.";
   }
@@ -532,8 +632,11 @@ async function save() {
   if (errorText.value) return;
   saving.value = true;
   try {
+    // Labour folded into part prices when the customer should not see it.
+    const finalItems = foldPreview.value.lines;
     const { id } = await createDocument({
       ...form,
+      items: finalItems,
       type: docType.value,
       revisesDocId: mode === "credit" ? creditFor : null,
       creditReason: mode === "credit" ? form.reason : "",
@@ -544,7 +647,8 @@ async function save() {
           ? null
           : {
               ...costing,
-              lines: form.items.map((i) => ({ cost: i.cost, kind: i.kind, size: i.size })),
+              lines: finalItems.map((i) => ({ cost: i.cost, kind: i.kind, size: i.size, supplier: i.supplier, partNumber: i.partNumber, labourIncluded: i.labourIncluded })),
+              labourShown: form.labourShown,
               profitFloorPerDoor: pricing.value.profitFloorPerDoor,
               summary: profit.value,
             },
