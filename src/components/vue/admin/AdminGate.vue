@@ -20,7 +20,9 @@
     <template v-else>
       <nav class="admin-bar">
         <span class="admin-brand">YGP Admin</span>
-        <a href="/admin/dashboard/">Invoices</a>
+        <a href="/admin/dashboard/">Documents</a>
+        <a href="/admin/documents/new/">+ New</a>
+        <a href="/admin/settings/">Settings</a>
         <span class="spacer"></span>
         <span class="admin-user">{{ user?.email }}</span>
         <button class="link-btn" @click="signOut">Sign out</button>
@@ -108,3 +110,5 @@ const { state, user, error, signIn, signOut } = useAdminAuth();
   text-decoration: underline;
 }
 </style>
+
+<style src="./admin.css"></style>

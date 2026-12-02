@@ -1,0 +1,495 @@
+<template>
+  <div class="adm-page">
+    <div class="adm-wrap">
+      <p><a href="/admin/dashboard/" class="muted">← All documents</a></p>
+      <p v-if="error" class="adm-msg bad">{{ error }}</p>
+      <p v-if="notice" class="adm-msg good">{{ notice }}</p>
+      <p v-if="loading" class="muted">Loading…</p>
+
+      <template v-if="d">
+        <div class="adm-row" style="justify-content: space-between; margin-bottom: 16px">
+          <div>
+            <h1>{{ title }} {{ d.number }}</h1>
+            <div class="adm-row">
+              <span class="badge" :class="d.status">{{ STATUS_LABELS[d.status] || d.status }}</span>
+              <span v-if="d.legacy" class="badge legacy">old record (read-only until data cleanup)</span>
+              <span class="muted">{{ business?.name }} · {{ d.issueDate }}</span>
+            </div>
+          </div>
+          <div class="adm-row">
+            <button class="adm-btn" @click="viewPdf(false)" :disabled="busy">View PDF</button>
+            <button class="adm-btn" @click="viewPdf(true)" :disabled="busy">Download</button>
+            <button class="adm-btn primary" @click="openEmail(null)" :disabled="busy || d.legacy">Email</button>
+          </div>
+        </div>
+
+        <!-- links between documents -->
+        <p v-if="links.length" class="adm-msg">
+          <span v-for="(l, i) in links" :key="i"
+            >{{ i ? " · " : "" }}{{ l.label }} <a :href="`/admin/documents/${l.id}/`" style="color: inherit"><strong>{{ l.number }}</strong></a></span
+          >
+        </p>
+        <p v-if="d.status === 'void' && d.voidReason" class="adm-msg bad">Void: {{ d.voidReason }}</p>
+
+        <div class="adm-grid" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr))">
+          <div class="adm-card">
+            <h2>Customer</h2>
+            <dl class="adm-kv">
+              <dt>Name</dt><dd>{{ d.billTo.name || "—" }}</dd>
+              <dt>Address</dt><dd>{{ d.billTo.address || "—" }}</dd>
+              <dt>Phone</dt><dd>{{ d.billTo.phone || "—" }}</dd>
+              <dt>Email</dt><dd>{{ d.billTo.email || "—" }}</dd>
+            </dl>
+          </div>
+          <div class="adm-card">
+            <h2>Amounts</h2>
+            <dl class="adm-kv">
+              <dt>Subtotal</dt><dd class="num">{{ money(d.subtotal) }}</dd>
+              <template v-if="d.discount > 0"><dt>Discount</dt><dd class="num">-{{ money(d.discount) }}</dd></template>
+              <dt>HST</dt><dd class="num">{{ money(d.hst) }}</dd>
+              <dt><strong>Total</strong></dt><dd class="num"><strong>{{ money(d.total) }}</strong></dd>
+              <template v-if="d.depositPct > 0">
+                <dt>Deposit requested</dt><dd class="num">{{ d.depositPct }}% = {{ money(round2((d.total * d.depositPct) / 100)) }}</dd>
+              </template>
+              <template v-if="d.type === 'INVOICE' || d.type === 'QUOTE'">
+                <dt>{{ d.type === "QUOTE" ? "Deposits received" : "Paid" }}</dt><dd class="num">{{ money(d.amountPaid) }}</dd>
+              </template>
+              <template v-if="d.creditTotal > 0"><dt>Credit notes</dt><dd class="num">-{{ money(d.creditTotal) }}</dd></template>
+              <template v-if="d.type === 'INVOICE'">
+                <dt><strong>{{ d.balance < -0.004 ? "Credit owing" : "Balance due" }}</strong></dt>
+                <dd class="num"><strong>{{ money(Math.abs(d.balance)) }}</strong></dd>
+              </template>
+            </dl>
+          </div>
+        </div>
+
+        <!-- actions -->
+        <div class="adm-card" v-if="!d.legacy && d.status !== 'void'">
+          <h2>Actions</h2>
+          <div class="adm-row">
+            <button v-if="canPay" class="adm-btn primary" @click="openPayment">
+              {{ d.type === "QUOTE" ? "Record deposit" : "Record payment" }}
+            </button>
+            <template v-if="d.type === 'QUOTE' && ['open', 'accepted'].includes(d.status)">
+              <button class="adm-btn primary" @click="convert" :disabled="busy">Convert to invoice</button>
+              <button v-if="d.status === 'open'" class="adm-btn" @click="quoteStatus('accepted')" :disabled="busy">Mark accepted</button>
+              <button class="adm-btn" @click="quoteStatus('declined')" :disabled="busy">Mark declined</button>
+            </template>
+            <template v-if="d.type === 'INVOICE'">
+              <a class="adm-btn" :href="`/admin/documents/new/?creditFor=${d.id}`">Credit note</a>
+              <a class="adm-btn" :href="`/admin/documents/new/?replaces=${d.id}`">Revise (new number)</a>
+            </template>
+            <button class="adm-btn danger" @click="openVoid(null)">Void {{ title.toLowerCase() }}</button>
+          </div>
+        </div>
+
+        <!-- items -->
+        <div class="adm-card">
+          <h2>Line items</h2>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th><th>HST</th></tr></thead>
+              <tbody>
+                <tr v-for="(i, n) in d.items" :key="n">
+                  <td>{{ i.desc }}</td>
+                  <td class="num">{{ i.qty }}</td>
+                  <td class="num">{{ money(i.price) }}</td>
+                  <td class="num">{{ money(i.qty * i.price) }}</td>
+                  <td>{{ i.taxable === false ? "No" : "Yes" }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-if="d.notes" class="muted" style="margin: 12px 0 0; white-space: pre-wrap">{{ d.notes }}</p>
+        </div>
+
+        <!-- payments -->
+        <div class="adm-card" v-if="d.payments.length || canPay">
+          <h2>{{ d.type === "QUOTE" ? "Deposits" : "Payments" }}</h2>
+          <p v-if="!d.payments.length" class="muted">None yet.</p>
+          <div class="adm-table-wrap" v-else>
+            <table class="adm-table">
+              <thead>
+                <tr><th>Receipt</th><th>Date</th><th>Method</th><th class="num">Amount</th><th class="num">Tip</th><th>Note</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in d.payments" :key="p.id" :style="p.voided ? 'opacity:.55' : ''">
+                  <td>
+                    <strong>{{ p.receiptNumber }}</strong>
+                    <div v-if="p.voided" class="badge void">void</div>
+                    <div v-if="p.kind === 'deposit'" class="muted" style="font-size: 11px">deposit on {{ p.docNumber }}</div>
+                  </td>
+                  <td style="white-space: nowrap">{{ p.date }}</td>
+                  <td>{{ methodLabel(p.method) }}</td>
+                  <td class="num">{{ money(p.amount) }}</td>
+                  <td class="num">{{ p.tip ? money(p.tip) : "" }}</td>
+                  <td>{{ p.voided ? p.voidReason : p.note }}</td>
+                  <td>
+                    <div class="adm-row" v-if="p.kind !== 'sale'">
+                      <button class="adm-btn small" @click="receiptPdf(p, false)" :disabled="busy">PDF</button>
+                      <button class="adm-btn small" @click="openEmail(p)" :disabled="busy || p.voided">Email</button>
+                      <button v-if="!p.voided" class="adm-btn small danger" @click="openVoid(p)">Void</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- credit notes -->
+        <div class="adm-card" v-if="d.creditNotes.length">
+          <h2>Credit notes</h2>
+          <div v-for="c in d.creditNotes" :key="c.id">
+            <a :href="`/admin/documents/${c.id}/`" style="color: #fcd34d">{{ c.number }}</a>
+            {{ c.issueDate }} · {{ money(c.total) }}
+            <span class="badge" :class="c.status">{{ STATUS_LABELS[c.status] }}</span>
+          </div>
+        </div>
+
+        <!-- email log -->
+        <div class="adm-card">
+          <h2>Sent</h2>
+          <p v-if="!d.sends.length" class="muted">Not sent from the admin yet.</p>
+          <div class="adm-table-wrap" v-else>
+            <table class="adm-table">
+              <thead><tr><th>When</th><th>To</th><th>Document</th><th>PDF version</th><th>By</th><th>Delivery</th></tr></thead>
+              <tbody>
+                <tr v-for="s in d.sends" :key="s.id">
+                  <td style="white-space: nowrap">{{ fmtTime(s.sentAtISO) }}</td>
+                  <td>{{ s.to }}</td>
+                  <td>{{ s.number }}</td>
+                  <td>v{{ s.pdfVersion }}</td>
+                  <td class="muted">{{ s.sentByEmail }}</td>
+                  <td>
+                    <span class="badge" :class="delivery[s.mailId]?.state === 'SUCCESS' ? 'paid' : delivery[s.mailId]?.state === 'ERROR' ? 'void' : 'open'">
+                      {{ delivery[s.mailId]?.state || "…" }}
+                    </span>
+                    <div v-if="delivery[s.mailId]?.error" class="muted" style="font-size: 11px">{{ delivery[s.mailId].error }}</div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- history -->
+        <div class="adm-card">
+          <h2>Edit history</h2>
+          <p v-if="!d.history.length" class="muted">
+            {{ d.legacy ? "No history (created before edit tracking)." : "History appears a few seconds after each change." }}
+          </p>
+          <div v-for="h in d.history" :key="h.id" style="border-bottom: 1px solid #263244; padding: 8px 0; font-size: 13px">
+            <div>
+              <strong>{{ h.action }}</strong> {{ h.collection === "payments" ? "payment" : h.collection === "documents.private" ? "customer details" : "document" }}
+              <span class="muted">· {{ fmtTime(h.eventTime) }} · {{ h.byEmail || "system" }}</span>
+            </div>
+            <div v-if="h.action === 'update'" class="muted" style="font-size: 12px">
+              <div v-for="(c, field) in h.changes" :key="field">
+                {{ field }}: {{ short(c.from) }} → {{ short(c.to) }}
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- payment dialog -->
+    <div v-if="payDlg" class="adm-dialog" @click.self="payDlg = null">
+      <div class="adm-stack">
+        <h3>{{ d.type === "QUOTE" ? "Record deposit" : "Record payment" }} on {{ d.number }}</h3>
+        <p class="muted" v-if="d.type === 'INVOICE'">Balance due: {{ money(d.balance) }}</p>
+        <p class="muted" v-else-if="d.depositPct > 0">Requested deposit: {{ money(round2((d.total * d.depositPct) / 100)) }}</p>
+        <label class="adm-field">Date<input type="date" v-model="payDlg.date" /></label>
+        <label class="adm-field">Amount<input type="number" step="0.01" min="0" v-model.number="payDlg.amount" /></label>
+        <label class="adm-field">Method
+          <select v-model="payDlg.method"><option v-for="m in PAYMENT_METHODS" :key="m.value" :value="m.value">{{ m.label }}</option></select>
+        </label>
+        <label class="adm-field">Tip (optional, not applied to the balance)<input type="number" step="0.01" min="0" v-model.number="payDlg.tip" /></label>
+        <label class="adm-field">Note (optional)<input v-model="payDlg.note" /></label>
+        <p v-if="overpayBy > 0" class="adm-msg" :class="overpayBy > SMALL_OVERPAYMENT ? 'bad' : ''">
+          This is {{ money(overpayBy) }} more than the balance. It will show as a credit owing to the customer.
+          <template v-if="overpayBy > SMALL_OVERPAYMENT"> If part of it is a tip, put that in the Tip field instead.</template>
+        </p>
+        <p v-if="dlgError" class="adm-msg bad">{{ dlgError }}</p>
+        <div class="adm-row">
+          <button class="adm-btn primary" @click="savePayment" :disabled="busy">Save & create receipt</button>
+          <button class="adm-btn" @click="payDlg = null">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- email dialog -->
+    <div v-if="mailDlg" class="adm-dialog" @click.self="mailDlg = null">
+      <div class="adm-stack">
+        <h3>Email {{ mailDlg.payment ? `receipt ${mailDlg.payment.receiptNumber}` : `${title.toLowerCase()} ${d.number}` }}</h3>
+        <label class="adm-field">To<input v-model="mailDlg.to" type="email" /></label>
+        <label class="adm-field">Subject<input v-model="mailDlg.subject" /></label>
+        <label class="adm-field">Message<textarea v-model="mailDlg.text" rows="9"></textarea></label>
+        <p class="muted" style="font-size: 12px">
+          Sent from yorkgaragepros@gmail.com as "{{ business?.name }}", replies to {{ business?.replyTo }}. The PDF is
+          generated now, saved as a new version and attached.
+        </p>
+        <p v-if="dlgError" class="adm-msg bad">{{ dlgError }}</p>
+        <div class="adm-row">
+          <button class="adm-btn primary" @click="sendEmail" :disabled="busy">{{ busy ? "Sending…" : "Send" }}</button>
+          <button class="adm-btn" @click="mailDlg = null">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- void dialog -->
+    <div v-if="voidDlg" class="adm-dialog" @click.self="voidDlg = null">
+      <div class="adm-stack">
+        <h3>Void {{ voidDlg.payment ? `payment ${voidDlg.payment.receiptNumber}` : `${title.toLowerCase()} ${d.number}` }}</h3>
+        <p class="muted">Nothing is deleted. It stays on record marked VOID, with your reason.</p>
+        <label class="adm-field">Reason (required)<input v-model="voidDlg.reason" /></label>
+        <p v-if="dlgError" class="adm-msg bad">{{ dlgError }}</p>
+        <div class="adm-row">
+          <button class="adm-btn danger" @click="doVoid" :disabled="busy">Void</button>
+          <button class="adm-btn" @click="voidDlg = null">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, ref } from "vue";
+import {
+  convertQuoteToInvoice,
+  getDocumentFull,
+  openStoredPdf,
+  recordPayment,
+  setQuoteStatus,
+  storePdf,
+  voidDocument,
+  voidPayment,
+} from "../../../js/admin/docService.js";
+import { loadBusinesses } from "../../../js/admin/businesses.js";
+import { buildDocumentPdf, buildPaymentReceiptPdf, pdfBlob } from "../../../js/admin/pdf.js";
+import { defaultEmail, deliveryState, sendPdfEmail } from "../../../js/admin/mail.js";
+import {
+  PAYMENT_METHODS,
+  SMALL_OVERPAYMENT,
+  STATUS_LABELS,
+  methodLabel,
+  money,
+  round2,
+  todayISO,
+} from "../../../js/admin/money.js";
+
+const props = defineProps({ id: { type: String, required: true } });
+
+const d = ref(null);
+const businesses = ref({});
+const loading = ref(true);
+const busy = ref(false);
+const error = ref("");
+const notice = ref("");
+const dlgError = ref("");
+const payDlg = ref(null);
+const mailDlg = ref(null);
+const voidDlg = ref(null);
+const delivery = ref({});
+
+const business = computed(() => (d.value ? { id: d.value.bizId, ...businesses.value[d.value.bizId] } : null));
+const title = computed(() => {
+  if (!d.value) return "";
+  if (d.value.type === "QUOTE") return d.value.quoteKind === "estimate" ? "Estimate" : "Quote";
+  return { INVOICE: "Invoice", RECEIPT: "Receipt", CREDIT_NOTE: "Credit note" }[d.value.type] || d.value.type;
+});
+const canPay = computed(
+  () => d.value && !d.value.legacy && ((d.value.type === "INVOICE" && d.value.status !== "void") || (d.value.type === "QUOTE" && ["open", "accepted"].includes(d.value.status)))
+);
+const links = computed(() => {
+  const x = d.value;
+  if (!x) return [];
+  return [
+    x.convertedFrom && { label: "Converted from quote", id: x.convertedFrom, number: x.convertedFromNumber },
+    x.convertedTo && { label: "Converted to invoice", id: x.convertedTo, number: x.convertedToNumber },
+    x.replacesDocId && { label: "Replaces", id: x.replacesDocId, number: x.replacesNumber },
+    x.replacedBy && { label: "Replaced by", id: x.replacedBy, number: x.replacedByNumber },
+    x.revisesDocId && { label: "Credit for invoice", id: x.revisesDocId, number: x.revisesNumber },
+  ].filter(Boolean);
+});
+const overpayBy = computed(() => {
+  if (!payDlg.value || d.value.type !== "INVOICE") return 0;
+  return round2(Math.max(0, (Number(payDlg.value.amount) || 0) - Math.max(0, d.value.balance)));
+});
+
+const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" }) : "");
+const short = (v) => {
+  const s = typeof v === "string" ? v : JSON.stringify(v);
+  return s == null ? "—" : s.length > 80 ? `${s.slice(0, 80)}…` : s;
+};
+
+async function load() {
+  error.value = "";
+  try {
+    const [b, full] = await Promise.all([loadBusinesses(), getDocumentFull(props.id)]);
+    businesses.value = b;
+    if (!full) throw new Error("Document not found.");
+    d.value = full;
+    for (const s of full.sends) deliveryState(s.mailId).then((st) => (delivery.value = { ...delivery.value, [s.mailId]: st }));
+  } catch (e) {
+    error.value = e.message;
+  } finally {
+    loading.value = false;
+  }
+}
+onMounted(load);
+
+async function run(fn, okText) {
+  busy.value = true;
+  dlgError.value = "";
+  try {
+    await fn();
+    if (okText) notice.value = okText;
+    return true;
+  } catch (e) {
+    console.error(e);
+    dlgError.value = e.message;
+    if (!payDlg.value && !mailDlg.value && !voidDlg.value) error.value = e.message;
+    return false;
+  } finally {
+    busy.value = false;
+  }
+}
+
+// ---- PDFs
+const docPdf = () => buildDocumentPdf({ business: business.value, d: d.value, payments: d.value.payments, creditNotes: d.value.creditNotes });
+function receiptHistory(p) {
+  const list = d.value.payments.filter((x) => x.kind !== "sale");
+  return list.slice(0, list.findIndex((x) => x.id === p.id) + 1);
+}
+const paymentPdf = (p) => buildPaymentReceiptPdf({ business: business.value, d: d.value, payment: p, history: receiptHistory(p) });
+
+async function viewPdf(download) {
+  await run(async () => {
+    // Old records: open the PDF that was saved at the time.
+    if (d.value.legacy && d.value.storagePath && !download) return openStoredPdf(d.value.storagePath);
+    const pdf = await docPdf();
+    if (download) pdf.save(`${d.value.number}.pdf`);
+    else window.open(pdf.output("bloburl"), "_blank");
+  });
+}
+async function receiptPdf(p, download) {
+  await run(async () => {
+    const pdf = await paymentPdf(p);
+    if (download) pdf.save(`${p.receiptNumber}.pdf`);
+    else window.open(pdf.output("bloburl"), "_blank");
+  });
+}
+
+// ---- payments
+function openPayment() {
+  dlgError.value = "";
+  const suggested =
+    d.value.type === "INVOICE"
+      ? Math.max(0, d.value.balance)
+      : d.value.depositPct > 0
+        ? round2((d.value.total * d.value.depositPct) / 100)
+        : 0;
+  payDlg.value = { date: todayISO(), amount: suggested, method: "etransfer", tip: 0, note: "" };
+}
+async function savePayment() {
+  if (overpayBy.value > SMALL_OVERPAYMENT && !confirm(`Record an overpayment of ${money(overpayBy.value)}?`)) return;
+  let created = null;
+  const ok = await run(async () => {
+    created = await recordPayment(d.value.id, payDlg.value);
+  });
+  if (!ok) return;
+  payDlg.value = null;
+  await load();
+  // Archive the receipt PDF.
+  const p = d.value.payments.find((x) => x.id === created.id);
+  if (p) {
+    await run(async () => {
+      const pdf = await paymentPdf(p);
+      await storePdf({ collectionName: "payments", id: p.id, bizId: p.bizId, number: p.receiptNumber, currentVersion: p.pdfVersion, blob: pdfBlob(pdf) });
+    });
+    notice.value = `Payment recorded. Receipt ${created.receiptNumber} created.`;
+    await load();
+  }
+}
+
+// ---- email
+function openEmail(payment) {
+  dlgError.value = "";
+  const x = d.value;
+  const balanceLine =
+    payment
+      ? payment.kind === "deposit"
+        ? `We received your deposit of ${money(payment.amount)}.`
+        : `We received your payment of ${money(payment.amount)}. ${payment.balanceAfter > 0.004 ? `Remaining balance: ${money(payment.balanceAfter)}.` : "Your invoice is paid in full."}`
+      : x.type === "INVOICE" && x.balance > 0.004
+        ? `Balance due: ${money(x.balance)}${x.dueDate ? ` by ${x.dueDate}` : ""}.`
+        : x.type === "QUOTE" && x.depositPct > 0
+          ? `A ${x.depositPct}% deposit (${money(round2((x.total * x.depositPct) / 100))}) confirms the job.`
+          : "";
+  const t = defaultEmail({
+    business: business.value,
+    title: payment ? "Receipt" : title.value,
+    number: payment ? payment.receiptNumber : x.number,
+    customerName: x.billTo.name,
+    balanceLine,
+  });
+  mailDlg.value = { payment, to: x.billTo.email || "", subject: t.subject, text: t.text };
+}
+async function sendEmail() {
+  const m = mailDlg.value;
+  const ok = await run(async () => {
+    const p = m.payment;
+    const pdf = p ? await paymentPdf(p) : await docPdf();
+    const number = p ? p.receiptNumber : d.value.number;
+    const stored = await storePdf({
+      collectionName: p ? "payments" : "documents",
+      id: p ? p.id : d.value.id,
+      bizId: d.value.bizId,
+      number,
+      currentVersion: p ? p.pdfVersion : d.value.pdfVersion,
+      blob: pdfBlob(pdf),
+    });
+    await sendPdfEmail({
+      business: business.value,
+      to: m.to,
+      subject: m.subject,
+      text: m.text,
+      pdf,
+      filename: `${number}.pdf`,
+      ref: { docId: d.value.id, paymentId: p ? p.id : null, number, pdfVersion: stored.version, pdfPath: stored.path },
+    });
+  }, `Email queued to ${m.to}. Delivery status updates below.`);
+  if (ok) {
+    mailDlg.value = null;
+    await load();
+    setTimeout(load, 8000);
+  }
+}
+
+// ---- void / quote / convert
+function openVoid(payment) {
+  dlgError.value = "";
+  voidDlg.value = { payment, reason: "" };
+}
+async function doVoid() {
+  const v = voidDlg.value;
+  const ok = await run(() => (v.payment ? voidPayment(v.payment.id, v.reason) : voidDocument(d.value.id, v.reason)), "Voided.");
+  if (ok) {
+    voidDlg.value = null;
+    await load();
+  }
+}
+async function quoteStatus(s) {
+  if (await run(() => setQuoteStatus(d.value.id, s), `Quote marked ${s}.`)) await load();
+}
+async function convert() {
+  if (!confirm(`Create an invoice from ${d.value.number}? Deposits move to the new invoice.`)) return;
+  let res = null;
+  const ok = await run(async () => {
+    res = await convertQuoteToInvoice(d.value.id, { issueDate: todayISO() });
+  });
+  if (ok) window.location.href = `/admin/documents/${res.id}/`;
+}
+</script>

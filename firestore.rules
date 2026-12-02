@@ -5,26 +5,31 @@ rules_version = '2';
 // Default: deny everything. Only signed-in admins can read or write admin data.
 // The public website can only CREATE lead documents (never read, edit or delete).
 //
-// Admins:
-//   - the owner account below (bootstrap, so the first sign-in works), and
-//   - anyone with a document at admins/{uid}  -> add a partner later from the
-//     admin panel or the Firebase console, no code change needed.
+// Admins: the owner account below (bootstrap), plus anyone with a document at
+// admins/{email} -> add a partner from Admin > Settings, no code change needed.
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null && request.auth.token.email_verified == true;
     }
 
     function isOwner() {
-      return signedIn()
-        && request.auth.token.email == 'orimansur@gmail.com'
-        && request.auth.token.email_verified == true;
+      return signedIn() && request.auth.token.email == 'orimansur@gmail.com';
     }
 
     function isAdmin() {
       return isOwner()
-        || (signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+        || (signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email)));
+    }
+
+    // Every admin write must be stamped with the writer (used by the edit history).
+    function stamped() {
+      return request.resource.data.updatedBy == request.auth.uid;
+    }
+
+    function unchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
     // A public lead submission: a plain new document with a sane number of fields.
@@ -32,10 +37,9 @@ service cloud.firestore {
       return request.resource.data.size() <= 60;
     }
 
-    // ---- Admin list: a user may read their own entry (so the UI can tell
-    // whether they are an admin); only admins can change the list.
-    match /admins/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid;
+    // ---- Admin list (keyed by email).
+    match /admins/{email} {
+      allow get: if signedIn() && request.auth.token.email == email;
       allow read, write: if isAdmin();
     }
 
@@ -46,16 +50,79 @@ service cloud.firestore {
     match /quote_request/{id}  { allow create: if isLeadCreate(); }
     match /partial_leads/{id}  { allow create: if isLeadCreate(); }
 
-    // ---- Outgoing email queue (Trigger Email extension).
-    // Only Cloud Functions (Admin SDK, bypasses rules) and admins may queue mail.
-    // The public can no longer create mail documents (was an open email relay).
-    match /mail/{id} {
-      allow read, write: if isAdmin();
+    // ---- Number sequences: created once, then only ever +1. Never deleted.
+    match /counters/{id} {
+      allow read, create: if isAdmin();
+      allow update: if isAdmin() && request.resource.data.next == resource.data.next + 1
+        && unchanged(['prefix', 'bizId', 'type']);
+      allow delete: if false;
     }
 
-    // ---- Everything else (documents, and all future admin collections): admins only.
-    match /{document=**} {
-      allow read, write: if isAdmin();
+    // ---- Invoices / quotes / receipts / credit notes.
+    // Never deleted (void instead). Number, type, business, issue date, line
+    // items and amounts are fixed once issued; changes need a credit note or a
+    // revised invoice. Legacy records (before phase 2) are protected the same way.
+    match /documents/{docId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && stamped();
+      allow update: if isAdmin() && stamped() && unchanged([
+        'number', 'type', 'bizId', 'issueDate', 'items', 'discount', 'discountType',
+        'discountValue', 'subtotal', 'taxableSubtotal', 'hst', 'hstRate', 'total',
+        'grandTotal', 'taxAmount', 'createdAt', 'createdBy'
+      ]);
+      allow delete: if false;
+
+      // Bill-to snapshot (personal data kept apart from amounts).
+      match /private/{part} {
+        allow read: if isAdmin();
+        allow create, update: if isAdmin() && stamped();
+        allow delete: if false;
+      }
+    }
+
+    // ---- Payments: never deleted (void instead); amount/date/method fixed.
+    match /payments/{paymentId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && stamped();
+      allow update: if isAdmin() && stamped() && unchanged([
+        'receiptNumber', 'docId', 'bizId', 'date', 'amount', 'tip', 'method',
+        'createdAt', 'createdBy'
+      ]);
+      allow delete: if false;
+    }
+
+    // ---- Edit history: written only by Cloud Functions.
+    match /auditLog/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // ---- Email/text send log: append-only.
+    match /sendLog/{id} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // ---- Outgoing email queue (Trigger Email extension). Admins and Cloud
+    // Functions only; the public can no longer create mail documents.
+    match /mail/{id} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // ---- Collection-group read of bill-to snapshots (document list screen).
+    match /{path=**}/private/{part} {
+      allow read: if isAdmin();
+    }
+
+    // ---- Plain admin collections. NOTE: rules are OR-ed, so there is
+    // deliberately no "{document=**}" catch-all (it would override the
+    // protections above). New admin collections must be added here.
+    match /{coll}/{id} {
+      allow read, write: if isAdmin() && coll in [
+        'businesses', 'settings',
+        'contacts', 'bookings', 'quote_requests', 'quote_request', 'partial_leads'
+      ];
     }
   }
 }

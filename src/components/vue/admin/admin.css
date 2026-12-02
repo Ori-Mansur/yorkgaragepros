@@ -1,0 +1,258 @@
+/* Shared admin styles (loaded by AdminGate.vue). Same palette as InvoiceCreator. */
+.adm-page {
+  background: #0f172a;
+  min-height: calc(100vh - 44px);
+  padding: 20px 16px 60px;
+  box-sizing: border-box;
+  color: #f8fafc;
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+}
+.adm-wrap {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+.adm-page h1 {
+  font-size: 24px;
+  margin: 0 0 4px;
+  color: #f59e0b;
+  letter-spacing: -0.5px;
+}
+.adm-page h2 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #94a3b8;
+  margin: 0 0 12px;
+}
+.adm-sub {
+  color: #94a3b8;
+  margin: 0 0 20px;
+  font-size: 14px;
+}
+.adm-card {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 16px;
+}
+.adm-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.adm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.adm-page input,
+.adm-page select,
+.adm-page textarea {
+  background: #0f172a;
+  border: 1px solid #334155;
+  color: #f8fafc;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  box-sizing: border-box;
+  font-family: inherit;
+}
+.adm-page input[type="checkbox"] {
+  width: auto;
+}
+.adm-page label.adm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.adm-page input:focus,
+.adm-page select:focus,
+.adm-page textarea:focus {
+  outline: none;
+  border-color: #f59e0b;
+}
+.adm-btn {
+  background: #334155;
+  color: #f8fafc;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+.adm-btn:hover {
+  background: #475569;
+}
+.adm-btn.primary {
+  background: #f59e0b;
+  color: #0f172a;
+}
+.adm-btn.primary:hover {
+  background: #fbbf24;
+}
+.adm-btn.danger {
+  background: rgba(239, 68, 68, 0.15);
+  color: #fca5a5;
+}
+.adm-btn.small {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.adm-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.adm-table-wrap {
+  overflow-x: auto;
+}
+.adm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.adm-table th {
+  text-align: left;
+  color: #94a3b8;
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #334155;
+  white-space: nowrap;
+}
+.adm-table td {
+  padding: 10px;
+  border-bottom: 1px solid #263244;
+  vertical-align: top;
+}
+.adm-table tr.click {
+  cursor: pointer;
+}
+.adm-table tr.click:hover td {
+  background: #243146;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.muted {
+  color: #94a3b8;
+}
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #334155;
+  color: #e2e8f0;
+}
+.badge.paid,
+.badge.accepted,
+.badge.converted {
+  background: rgba(34, 197, 94, 0.15);
+  color: #86efac;
+}
+.badge.partially_paid,
+.badge.open {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fcd34d;
+}
+.badge.unpaid {
+  background: rgba(59, 130, 246, 0.15);
+  color: #93c5fd;
+}
+.badge.void,
+.badge.declined {
+  background: rgba(239, 68, 68, 0.15);
+  color: #fca5a5;
+}
+.badge.legacy {
+  background: transparent;
+  border: 1px solid #475569;
+  color: #94a3b8;
+}
+.adm-msg {
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  margin: 0 0 16px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #fde68a;
+}
+.adm-msg.bad {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fecaca;
+}
+.adm-msg.good {
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.4);
+  color: #bbf7d0;
+}
+.adm-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  font-size: 14px;
+}
+.adm-kv dt {
+  color: #94a3b8;
+}
+.adm-kv dd {
+  margin: 0;
+}
+.adm-dialog {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 50;
+}
+.adm-dialog > div {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 20px;
+  width: 100%;
+  max-width: 520px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+.adm-dialog h3 {
+  margin: 0 0 14px;
+  color: #f59e0b;
+}
+.adm-dialog .adm-field,
+.adm-dialog input,
+.adm-dialog select,
+.adm-dialog textarea {
+  width: 100%;
+}
+.adm-stack > * + * {
+  margin-top: 12px;
+}
+@media (max-width: 600px) {
+  .adm-page {
+    padding: 12px 12px 40px;
+  }
+  .adm-card {
+    padding: 14px;
+  }
+}

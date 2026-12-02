@@ -1,12 +1,12 @@
 ---
-// src/pages/admin/dashboard.astro
-// Page shell only. Sign-in is handled by AdminGate (Firebase Auth) inside the
+// src/pages/admin/dashboard.astro - documents list.
+// Page shell only: sign-in is handled by AdminGate (Firebase Auth) inside the
 // Vue component; the data itself is protected by firestore.rules / storage.rules.
 import "../../styles/global.css";
 import AdminLayout from "../../layouts/AdminLayout.astro";
-import InvoicesPage from "../../components/vue/admin/InvoicesPage.vue";
+import DocumentsPage from "../../components/vue/admin/DocumentsPage.vue";
 ---
 
-<AdminLayout title="Invoices">
-    <InvoicesPage client:only="vue" />
+<AdminLayout title="Documents">
+    <DocumentsPage client:only="vue" />
 </AdminLayout>

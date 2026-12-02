@@ -1,0 +1,10 @@
+---
+// Businesses, numbering, admins, old public links.
+import "../../styles/global.css";
+import AdminLayout from "../../layouts/AdminLayout.astro";
+import SettingsScreen from "../../components/vue/admin/SettingsScreen.vue";
+---
+
+<AdminLayout title="Settings">
+    <SettingsScreen client:only="vue" />
+</AdminLayout>

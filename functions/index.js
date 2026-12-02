@@ -279,3 +279,6 @@ exports.emailPartialLeads = onDocumentCreated(
 
 // Exported for local testing.
 exports._test = { normalizePhone, serviceToWords, buildMessage, buildOwnerAlert, LINK_RE };
+
+// Admin back-end: edit history (auditLog) and revoking old public file links.
+Object.assign(exports, require("./admin.js"));

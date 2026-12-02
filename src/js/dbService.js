@@ -2,11 +2,7 @@
 // has been initialized and exported by your local firebase.js file.
 import { db, storage } from './firebase.js' // <-- ADJUSTED IMPORT: Added 'storage'
 import { collection, addDoc, serverTimestamp } from "firebase/firestore";
-import {
-    ref,
-    uploadBytes,
-    getDownloadURL
-} from "firebase/storage"; // <-- Added necessary Storage functions
+import { ref, uploadBytes } from "firebase/storage";
 
 
 // Max 5MB per file, useful to keep consistent with client-side validation
@@ -16,7 +12,8 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024;
  * Uploads an array of File objects to Firebase Storage.
  * @param {Array<File>} files - An array of File objects from the input field.
  * @param {string} collectionPath - The path within storage (e.g., 'booking_photos').
- * @returns {Promise<Array<string>>} A promise that resolves to an array of public download URLs.
+ * @returns {Promise<Array<string>>} Storage paths of the uploaded files. Files are private
+ *   (admins only); no public download links are created.
  * @throws {Error} Throws an error if storage is not initialized or upload fails.
  */
 export async function uploadFilesToFirebase(files, collectionPath = 'booking_photos') {
@@ -43,10 +40,9 @@ export async function uploadFilesToFirebase(files, collectionPath = 'booking_pho
         const uniqueFileName = `${crypto.randomUUID()}.${fileExtension}`;
         const fileRef = ref(storage, `${uploadPath}/${uniqueFileName}`);
 
-        // 2. Create the upload task and chain the download URL retrieval
-        const uploadTask = uploadBytes(fileRef, file).then(snapshot => {
-            return getDownloadURL(snapshot.ref);
-        });
+        // 2. Upload and keep only the private storage path
+        const uploadTask = uploadBytes(fileRef, file, { contentType: file.type || undefined })
+            .then(snapshot => snapshot.ref.fullPath);
 
         uploadPromises.push(uploadTask);
     }

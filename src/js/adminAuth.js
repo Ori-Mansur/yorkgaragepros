@@ -28,8 +28,8 @@ const error = ref("");
 async function checkAdmin(u) {
   if (u.email === OWNER_EMAIL && u.emailVerified) return true;
   try {
-    // Readable by the user themselves (see firestore.rules: admins/{uid}).
-    const snap = await getDoc(doc(db, "admins", u.uid));
+    // Readable by the user themselves (see firestore.rules: admins/{email}).
+    const snap = await getDoc(doc(db, "admins", u.email));
     return snap.exists();
   } catch {
     return false;
@@ -61,6 +61,11 @@ export async function signIn() {
       error.value = e?.message || "Sign-in failed.";
     }
   }
+}
+
+/** The signed-in Firebase user (or null). */
+export function currentUser() {
+  return auth?.currentUser || null;
 }
 
 export async function signOut() {

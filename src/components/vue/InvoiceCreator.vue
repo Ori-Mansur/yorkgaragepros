@@ -3,81 +3,105 @@
     <div class="invoice-generator">
       <header class="header">
         <div class="brand">
-          <h2>York Garage Pros</h2>
+          <h2>{{ business?.name || "York Garage Pros" }}</h2>
           <span class="sub-brand">Document Management System</span>
         </div>
 
-        <div class="doc-toggle">
+        <div class="doc-toggle" v-if="mode === 'new'">
           <button
             v-for="t in ['QUOTE', 'INVOICE', 'RECEIPT']"
             :key="t"
-            @click="formTypeChange(t)"
+            @click="form.type = t"
             :class="{ active: form.type === t }"
           >
             {{ t }}
           </button>
         </div>
+        <div class="doc-toggle" v-else>
+          <button class="active">{{ mode === "credit" ? "CREDIT NOTE" : "REVISED INVOICE" }}</button>
+        </div>
       </header>
+
+      <p v-if="loadError" class="banner bad">{{ loadError }}</p>
+      <p v-if="mode === 'credit' && source" class="banner">
+        Credit note for <strong>{{ source.number }}</strong> (total {{ money(source.total) }}, balance
+        {{ money(source.balance) }}). Enter the amounts being credited as positive numbers.
+      </p>
+      <p v-if="mode === 'revise' && source" class="banner">
+        Revising <strong>{{ source.number }}</strong>. Saving issues a new invoice number, voids
+        {{ source.number }} (it stays on record) and moves its payments to the new invoice.
+      </p>
 
       <section class="section-group">
         <label class="section-label">Document Tracking</label>
         <div class="grid-layout">
           <div class="input-wrapper">
+            <span class="field-hint">BUSINESS</span>
+            <select v-model="form.bizId" :disabled="mode !== 'new'">
+              <option v-for="b in businessList" :key="b.id" :value="b.id">{{ b.name }}</option>
+            </select>
+          </div>
+          <div class="input-wrapper">
             <span class="field-hint">REFERENCE NUMBER</span>
-            <input disabled v-model="form.number" :placeholder="getPlaceholder" />
+            <input disabled :value="nextNumberLabel" />
           </div>
           <div class="input-wrapper">
             <span class="field-hint">ISSUE DATE</span>
             <input v-model="form.issueDate" type="date" />
           </div>
-          <div class="input-wrapper" v-if="form.type !== 'RECEIPT'">
-            <span class="field-hint uppercase"
-              >{{ form.type === "QUOTE" ? "Expiry" : "Due" }} Date</span
-            >
+          <div class="input-wrapper" v-if="docType === 'INVOICE'">
+            <span class="field-hint">DUE DATE</span>
             <input v-model="form.dueDate" type="date" />
           </div>
-          <div class="input-wrapper" v-if="form.type === 'RECEIPT'">
-            <span class="field-hint">PAYMENT METHOD</span>
-            <select v-model="form.paymentMethod">
-              <option value="Credit Card">Credit Card</option>
-              <option value="E-Transfer">E-Transfer</option>
-              <option value="Cash">Cash</option>
-              <option value="Debit">Debit</option>
+          <div class="input-wrapper" v-if="docType === 'QUOTE'">
+            <span class="field-hint">VALID UNTIL</span>
+            <input v-model="form.validUntil" type="date" />
+          </div>
+          <div class="input-wrapper" v-if="docType === 'QUOTE'">
+            <span class="field-hint">QUOTE KIND</span>
+            <select v-model="form.quoteKind">
+              <option value="firm">Firm quote</option>
+              <option value="estimate">Estimate (size not confirmed)</option>
             </select>
           </div>
-          <div class="input-wrapper" v-if="form.type === 'INVOICE'">
-            <span class="field-hint">DEPOSIT / PAID</span>
-            <input v-model.number="form.deposit" type="number" placeholder="0.00" min="0" />
+          <div class="input-wrapper" v-if="docType === 'QUOTE' || docType === 'INVOICE'">
+            <span class="field-hint">DEPOSIT REQUESTED %</span>
+            <input v-model.number="form.depositPct" type="number" min="0" max="100" placeholder="0" />
+          </div>
+          <div class="input-wrapper" v-if="docType === 'RECEIPT'">
+            <span class="field-hint">PAYMENT METHOD</span>
+            <select v-model="form.paymentMethod">
+              <option v-for="m in PAYMENT_METHODS" :key="m.value" :value="m.value">{{ m.label }}</option>
+            </select>
           </div>
         </div>
       </section>
 
-      <section class="section-group">
-        <label class="section-label">{{
-          form.type === "RECEIPT" ? "Customer details" : "Bill to:"
-        }}</label>
+      <section class="section-group" v-if="mode === 'new' && (docType === 'INVOICE' || docType === 'QUOTE')">
+        <label class="section-label">{{ docType === "QUOTE" ? "Deposit received now (optional)" : "Payment / deposit received now (optional)" }}</label>
         <div class="grid-layout">
-          <input
-            v-model="form.clientName"
-            placeholder="Full Name / Business"
-            required
-            class="span-all"
-          />
+          <input v-model.number="form.payNowAmount" type="number" min="0" step="0.01" placeholder="Amount 0.00" />
+          <select v-model="form.payNowMethod">
+            <option v-for="m in PAYMENT_METHODS" :key="m.value" :value="m.value">{{ m.label }}</option>
+          </select>
+        </div>
+        <p class="hint" v-if="form.payNowAmount > 0">Recorded as a payment with its own receipt number.</p>
+      </section>
+
+      <section class="section-group">
+        <label class="section-label">{{ docType === "RECEIPT" ? "Customer details" : "Bill to:" }}</label>
+        <div class="grid-layout">
+          <input v-model="form.billTo.name" placeholder="Full Name / Business" required class="span-all" />
           <gmp-place-autocomplete
+            v-if="mode === 'new'"
             @gmp-select="onPlaceSelect"
             class="span-all"
             requested-region="CA"
             name="string"
           ></gmp-place-autocomplete>
-
-          <input
-            ref="addressInput"
-            v-model="form.address"
-            placeholder="Service Address"
-            class="span-all"
-          />
-          <input v-model="form.email" placeholder="Email Address" />
-          <input v-model="form.phone" placeholder="(000) 000-0000" />
+          <input v-model="form.billTo.address" placeholder="Service address (with postal code)" class="span-all" />
+          <input v-model="form.billTo.email" placeholder="Email Address" />
+          <input v-model="form.billTo.phone" placeholder="(000) 000-0000" />
         </div>
       </section>
 
@@ -85,27 +109,20 @@
         <label class="section-label">Products / Services</label>
         <div v-for="(item, index) in form.items" :key="index" class="item-row">
           <input v-model="item.desc" placeholder="Description" class="item-desc" />
-          <input
-            v-model.number="item.qty"
-            type="number"
-            placeholder="Qty"
-            class="item-qty"
-          />
-          <input
-            v-model.number="item.price"
-            type="number"
-            placeholder="Price"
-            class="item-price"
-          />
+          <input v-model.number="item.qty" type="number" placeholder="Qty" class="item-qty" />
+          <input v-model.number="item.price" type="number" step="0.01" placeholder="Price" class="item-price" />
+          <label class="taxable-toggle" title="Charge HST on this line">
+            <input type="checkbox" v-model="item.taxable" /> HST
+          </label>
           <button class="remove-btn" @click="removeItem(index)" title="Remove">✕</button>
         </div>
         <button class="add-btn" @click="addItem">+ ADD LINE ITEM</button>
       </section>
 
-      <section class="promo-box">
+      <section class="promo-box" v-if="mode !== 'credit'">
         <label class="section-label">Promotion / Discount</label>
         <div class="promo-grid">
-          <input v-model="form.promoLabel" placeholder="Promo name (Optional)" />
+          <input v-model="form.promoLabel" placeholder="Promo name / flyer code (Optional)" />
           <div class="promo-inputs">
             <select v-model="form.discountType">
               <option value="fixed">$</option>
@@ -115,6 +132,12 @@
           </div>
         </div>
       </section>
+
+      <section class="section-group" v-if="mode !== 'new'">
+        <label class="section-label">{{ mode === "credit" ? "Reason for credit (required)" : "Reason for revision (required)" }}</label>
+        <input v-model="form.reason" placeholder="e.g. Customer chose a different opener; price adjusted" />
+      </section>
+
       <section class="section-group">
         <label class="section-label">Notes / Terms</label>
         <textarea
@@ -128,31 +151,36 @@
         <div class="summary-card">
           <div class="summary-row">
             <span>Subtotal</span>
-            <span>CA${{ subtotal.toFixed(2) }}</span>
+            <span>CA{{ money(totals.subtotal) }}</span>
           </div>
-          <div class="summary-row" v-if="calculatedDiscount > 0">
+          <div class="summary-row" v-if="totals.discount > 0">
             <span>Discount</span>
-            <span>-CA${{ calculatedDiscount.toFixed(2) }}</span>
+            <span>-CA{{ money(totals.discount) }}</span>
           </div>
           <div class="summary-row tax-row">
             <label class="tax-toggle">
-              <input type="checkbox" v-model="form.taxEnabled" />
+              <input type="checkbox" v-model="form.hstEnabled" />
               HST (13%)
             </label>
-            <span>CA${{ taxAmount.toFixed(2) }}</span>
-          </div>
-          <div class="summary-row" v-if="form.type === 'INVOICE' && form.deposit > 0">
-            <span>Less Deposit</span>
-            <span class="deposit-amount">-CA${{ form.deposit.toFixed(2) }}</span>
+            <span>CA{{ money(totals.hst) }}</span>
           </div>
           <div class="summary-row total-row">
-            <span>{{ form.type === "RECEIPT" ? "Total Paid" : form.type === "INVOICE" && form.deposit > 0 ? "Balance Due" : "Grand Total" }}</span>
-            <span class="total-amount">CA${{ (form.type === "INVOICE" ? balanceDue : grandTotal).toFixed(2) }}</span>
+            <span>{{ totalLabel }}</span>
+            <span class="total-amount">CA{{ money(totals.total) }}</span>
+          </div>
+          <div class="summary-row" v-if="(docType === 'QUOTE' || docType === 'INVOICE') && form.depositPct > 0">
+            <span>Deposit requested ({{ form.depositPct }}%)</span>
+            <span class="deposit-amount">CA{{ money(round2((totals.total * form.depositPct) / 100)) }}</span>
+          </div>
+          <div class="summary-row" v-if="form.payNowAmount > 0">
+            <span>Received now</span>
+            <span class="deposit-amount">-CA{{ money(form.payNowAmount) }}</span>
           </div>
         </div>
 
-        <button class="generate-btn" @click="generateAndSave">
-          GENERATE {{ form.type }} PDF
+        <p v-if="errorText" class="banner bad">{{ errorText }}</p>
+        <button class="generate-btn" :disabled="saving || !!loadError" @click="save">
+          {{ saving ? "SAVING…" : `SAVE & ISSUE ${docTitle.toUpperCase()}` }}
         </button>
       </footer>
     </div>
@@ -160,402 +188,189 @@
 </template>
 
 <script setup>
-import { onMounted, ref, reactive, computed } from "vue";
-import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
-// Import the service we just created
-import { saveDocToCloud, getNextDocNumber } from "../../js/dbDocService";
+// Issue invoices, quotes, sales receipts, credit notes and revised invoices.
+// Numbers are assigned when saving (Firestore transaction), never in advance.
+import { computed, onMounted, reactive, ref } from "vue";
 import { setOptions, importLibrary } from "@googlemaps/js-api-loader";
+import { loadBusinesses, sortedBusinesses } from "../../js/admin/businesses.js";
+import {
+  counterId,
+  createDocument,
+  getDocumentFull,
+  loadCounters,
+  recordPayment,
+  storePdf,
+} from "../../js/admin/docService.js";
+import { buildDocumentPdf, pdfBlob } from "../../js/admin/pdf.js";
+import { computeTotals, money, PAYMENT_METHODS, round2, todayISO } from "../../js/admin/money.js";
 
-const addressInput = ref(null);
+// --- mode from the URL: new | credit (?creditFor=id) | revise (?replaces=id)
+const params = new URLSearchParams(window.location.search);
+const creditFor = params.get("creditFor");
+const replaces = params.get("replaces");
+const mode = creditFor ? "credit" : replaces ? "revise" : "new";
+
+const businesses = ref({});
+const counters = ref({});
+const source = ref(null);
+const loadError = ref("");
+const errorText = ref("");
+const saving = ref(false);
+
+const OLD_METHODS = { "Credit Card": "card", Debit: "card", "E-Transfer": "etransfer", Cash: "cash" };
+
+const form = reactive({
+  type: ["QUOTE", "INVOICE", "RECEIPT"].includes(params.get("type")) ? params.get("type") : "RECEIPT",
+  bizId: params.get("biz") || "ygp",
+  issueDate: todayISO(),
+  dueDate: "",
+  validUntil: "",
+  quoteKind: "firm",
+  depositPct: 0,
+  paymentMethod: "cash",
+  payNowAmount: 0,
+  payNowMethod: "etransfer",
+  billTo: { name: "", address: "", email: "", phone: "" },
+  notes: "1-year warranty on parts and labour",
+  promoLabel: "",
+  discountType: "fixed",
+  discountValue: 0,
+  hstEnabled: true,
+  reason: "",
+  items: [{ desc: "Spring", qty: 1, price: 325, taxable: true }],
+});
+
+const docType = computed(() => (mode === "credit" ? "CREDIT_NOTE" : mode === "revise" ? "INVOICE" : form.type));
+const docTitle = computed(
+  () => ({ INVOICE: mode === "revise" ? "Revised invoice" : "Invoice", QUOTE: form.quoteKind === "estimate" ? "Estimate" : "Quote", RECEIPT: "Receipt", CREDIT_NOTE: "Credit note" })[docType.value]
+);
+const businessList = computed(() => sortedBusinesses(businesses.value).filter((b) => b.active !== false));
+const business = computed(() => businesses.value[form.bizId]);
+const totals = computed(() => computeTotals(form.items, form));
+const totalLabel = computed(
+  () => ({ RECEIPT: "Total Paid", QUOTE: "Quoted Total", CREDIT_NOTE: "Total Credit", INVOICE: "Invoice Total" })[docType.value]
+);
+const nextNumberLabel = computed(() => {
+  const c = counters.value[counterId(form.bizId, docType.value)];
+  if (!c) return "Numbering not set up (Settings)";
+  return `${c.prefix}-${c.next} (assigned on save)`;
+});
+
+const addItem = () => form.items.push({ desc: "", qty: 1, price: 0, taxable: true });
+const removeItem = (index) => form.items.length > 1 && form.items.splice(index, 1);
 
 onMounted(async () => {
-  const apiKey = import.meta.env.PUBLIC_GOOGLE_MAPS_API_KEY;
-
-  if (!apiKey) {
-    console.error("Missing Google Maps API Key in .env");
-    return;
-  }
-
-  // STEP 1: Set options first
-  setOptions({
-    key: apiKey,
-    version: "beta", // "beta" is required for the new PlaceAutocompleteElement
-  });
-
   try {
-    // STEP 2: Import the library. This triggers the script injection.
-    // In Astro/Vue, this will now correctly include your key.
+    const [biz, ctr] = await Promise.all([loadBusinesses(), loadCounters()]);
+    businesses.value = biz;
+    counters.value = ctr;
+    if (mode === "new" && biz[form.bizId]?.defaultNotes !== undefined) form.notes = biz[form.bizId].defaultNotes;
+    if (mode !== "new") await loadSource(creditFor || replaces);
+  } catch (e) {
+    loadError.value = e.message;
+  }
+  initPlaces();
+});
+
+async function loadSource(id) {
+  const d = await getDocumentFull(id);
+  if (!d) throw new Error("Original invoice not found.");
+  if (d.legacy) throw new Error("Old records can be credited or revised after the data cleanup phase.");
+  if (d.type !== "INVOICE") throw new Error(`${d.number} is not an invoice.`);
+  if (d.status === "void") throw new Error(`${d.number} is void.`);
+  source.value = d;
+  form.bizId = d.bizId;
+  form.billTo = { name: d.billTo.name || "", address: d.billTo.address || "", email: d.billTo.email || "", phone: d.billTo.phone || "" };
+  form.hstEnabled = (d.hstRate ?? 0.13) > 0;
+  form.notes = mode === "credit" ? "" : d.notes || "";
+  if (mode === "revise") {
+    form.items = d.items.map((i) => ({ ...i }));
+    form.dueDate = d.dueDate || "";
+    form.depositPct = d.depositPct || 0;
+    form.promoLabel = d.promoLabel || "";
+    form.discountType = d.discountType || "fixed";
+    form.discountValue = d.discountValue || 0;
+  } else {
+    form.items = [{ desc: `Credit for ${d.number}: `, qty: 1, price: 0, taxable: true }];
+    form.discountValue = 0;
+  }
+}
+
+// --- Google Places address autocomplete (unchanged behaviour)
+async function initPlaces() {
+  const apiKey = import.meta.env.PUBLIC_GOOGLE_MAPS_API_KEY;
+  if (!apiKey) return;
+  setOptions({ key: apiKey, version: "beta" });
+  try {
     await importLibrary("places");
-    console.log("Google Places (New) initialized.");
   } catch (e) {
     console.error("Google Maps failed to load:", e);
   }
-});
-
-// The new event handler for the custom element
+}
 const onPlaceSelect = async (event) => {
-  // 1. Get the prediction from the event
-  // Note: 'placePrediction' is provided directly in the event detail
   const { placePrediction } = event;
   if (!placePrediction) return;
-
   try {
-    // 2. Convert prediction to a Place object
     const place = placePrediction.toPlace();
-    // 3. Explicitly fetch the fields you need (New API requirement)
-    // For an invoice, you usually want the clean 'formattedAddress'
-    await place.fetchFields({
-      fields: ["formattedAddress", "addressComponents", "location"],
-    });
-
-    // 4. Update your Vue form state
-    form.address = place.formattedAddress;
-
-    // Optional: Log it to verify
-    console.log("Verified Address:", place.formattedAddress);
+    await place.fetchFields({ fields: ["formattedAddress", "addressComponents", "location"] });
+    form.billTo.address = place.formattedAddress;
   } catch (error) {
     console.error("Error fetching place details:", error);
   }
 };
 
-/**
- * Handles the background upload process without
- * cluttering the PDF design logic.
- */
-const uploadPdfToFirebase = async (pdfDoc) => {
-  try {
-    // 1. Prepare the Filename
-    const fileName = `${form.type}_${form.number || "NoNumber"}`;
-
-    // 2. Convert jsPDF instance to a Blob (Binary Large Object)
-    // This is the actual file format needed for Firebase Storage
-    const pdfBlob = pdfDoc.output("blob");
-
-    // 3. Collect the data from the form state
-    const dbData = {
-      ...form,
-      grandTotal: grandTotal.value,
-      taxAmount: taxAmount.value,
-      balanceDue: balanceDue.value,
-      discountValue: calculatedDiscount.value,
-    };
-
-    // 4. Call our Step 1 service
-    const cloudId = await saveDocToCloud(dbData, pdfBlob, fileName);
-
-    console.log("Cloud Upload Successful. ID:", cloudId);
-    return cloudId;
-  } catch (error) {
-    console.error("Cloud Upload Failed:", error);
-    throw error; // Pass the error up so the UI can show an alert
-  }
-};
-
-// 1. IMPORT THE FONT FILE
-import "../../utils/Montserrat-Bold.js";
-import "../../utils/Montserrat.js";
-
-const form = reactive({
-  type: "RECEIPT",
-  number: "",
-  issueDate: new Date().toISOString().substr(0, 10),
-  dueDate: "",
-  paymentMethod: "Cash",
-  clientName: "",
-  address: "",
-  email: "",
-  phone: "",
-  notes: "1-year warranty on parts and labour",
-  promoLabel: "",
-  discountType: "fixed",
-  discountValue: 0,
-  taxEnabled: true,
-  deposit: 0,
-  items: [{ desc: "Spring", qty: 1, price: 325 }],
-});
-// Email: Standard alphanumeric with @ and domain
+// --- validation (same rules as before, plus credit/revise reason)
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-// Phone: Matches (905) 960-9947, 905-960-9947, or 9059609947
 const phoneRegex = /^(\+\d{1,2}\s?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}$/;
-
-const errors = ref({});
-const validateForm = () => {
-  errors.value = {}; // Reset
-
-  // 1. Client Name (HTML required is good, but JS backup is safer)
-  if (!form.clientName?.trim()) {
-    errors.value.clientName = "Client name is required.";
+function validate() {
+  if (!form.billTo.name.trim()) return "Client name is required.";
+  if (form.billTo.email && !emailRegex.test(form.billTo.email)) return "Please enter a valid email address.";
+  if (!form.billTo.phone) return "Phone number is required.";
+  if (!phoneRegex.test(form.billTo.phone)) return "Phone format must be (905) 000-0000.";
+  if (!form.items.some((i) => String(i.desc).trim())) return "Please add at least one service or part.";
+  if (!(totals.value.total > 0)) return "The total must be more than $0.";
+  if (mode !== "new" && !form.reason.trim()) return "Please enter a reason.";
+  if (mode === "credit" && source.value && totals.value.total > source.value.total - (source.value.creditTotal || 0) + 0.004) {
+    return "The credit is larger than the invoice.";
   }
+  if (!counters.value[counterId(form.bizId, docType.value)]) return "Numbering is not set up yet: open Settings > Numbering.";
+  return "";
+}
 
-  // 2. Email Validation (Optional field, but validate IF filled)
-  if (form.email && !emailRegex.test(form.email)) {
-    errors.value.email = "Please enter a valid email address.";
-  }
-
-  // 3. Phone Validation
-  if (!form.phone) {
-    errors.value.phone = "Phone number is required.";
-  } else if (!phoneRegex.test(form.phone)) {
-    errors.value.phone = "Format must be (905) 000-0000";
-  }
-
-  // 4. Line Items Check
-  if (form.items.length === 0) {
-    errors.value.items = "Please add at least one service or part.";
-  }
-
-  return Object.keys(errors.value).length === 0;
-};
-
-// --- Business Info ---
-const business = {
-  phone: "(905) 960-9947", // Update with your real business phone
-  email: "info@yorkgaragepros.com",
-  website: "yorkgaragepros.com",
-  address: "Newmarket, ON L3X 2B1"
-};
-
-// --- Computed ---
-const getPlaceholder = computed(() => {
-  if (form.type === "RECEIPT") return "REC-1001";
-  if (form.type === "QUOTE") return "QTE-1001";
-  return "INV-1001";
-});
-
-const subtotal = computed(() => form.items.reduce((s, i) => s + i.qty * i.price, 0));
-const calculatedDiscount = computed(() => {
-  if (form.discountType === "percent") return subtotal.value * (form.discountValue / 100);
-  return form.discountValue || 0;
-});
-const afterDiscount = computed(() => Math.max(0, subtotal.value - calculatedDiscount.value));
-const taxAmount = computed(() => form.taxEnabled ? afterDiscount.value * 0.13 : 0);
-const grandTotal = computed(() => afterDiscount.value + taxAmount.value);
-const balanceDue = computed(() => Math.max(0, grandTotal.value - (form.deposit || 0)));
-
-const addItem = () => form.items.push({ desc: "", qty: 1, price: 0 });
-const removeItem = (index) => form.items.length > 1 && form.items.splice(index, 1);
-
-const formTypeChange = async (t) => {
-  form.type = t;
-  const autoNumber = await getNextDocNumber(form.type);
-  form.number = autoNumber; // Update the form state
-};
-formTypeChange(form.type);
-const getLogoBase64 = (url) => {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.src = url;
-    img.crossOrigin = "Anonymous";
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0);
-      resolve(canvas.toDataURL("image/png"));
-    };
-    img.onerror = () => resolve(null);
-  });
-};
-
-// --- PDF Generation ---
-const generateAndSave = async () => {
-  console.log(form);
-
-  if (!validateForm()) {
-    alert(
-      "Please fix the errors before generating the document." +
-        JSON.stringify(errors.value)
-    );
-    console.table(errors.value);
-    return; // Stop the function here
-  }
-  const doc = new jsPDF({ unit: "pt", format: "a4" });
-  const primaryAmber = [245, 158, 11];
-  const deepSlate = [30, 41, 59];
-
-  // 1. HEADER & LOGO
-  doc.setFillColor(deepSlate[0], deepSlate[1], deepSlate[2]);
-  doc.rect(0, 0, 600, 120, "F");
-  doc.setFillColor(primaryAmber[0], primaryAmber[1], primaryAmber[2]);
-  doc.rect(0, 120, 600, 5, "F");
-
-  const logoData = await getLogoBase64("/logoonly-removebg-preview.png");
-  if (logoData) {
-    doc.setFillColor(220, 220, 220);
-    doc.roundedRect(38, 23, 64, 64, 8, 8, "F");
-    doc.addImage(logoData, "PNG", 40, 25, 60, 60);
-  }
-
-  // 2. FONTS & COMPANY INFO
+async function save() {
+  errorText.value = validate();
+  if (errorText.value) return;
+  saving.value = true;
   try {
-    doc.setFont("Montserrat-Bold", "bold");
+    const { id } = await createDocument({
+      ...form,
+      type: docType.value,
+      revisesDocId: mode === "credit" ? creditFor : null,
+      creditReason: mode === "credit" ? form.reason : "",
+      replacesDocId: mode === "revise" ? replaces : null,
+      replaceReason: mode === "revise" ? form.reason : "",
+      paymentMethod: OLD_METHODS[form.paymentMethod] || form.paymentMethod,
+    });
+
+    if (mode === "new" && form.payNowAmount > 0 && (docType.value === "INVOICE" || docType.value === "QUOTE")) {
+      await recordPayment(id, { date: form.issueDate, amount: form.payNowAmount, tip: 0, method: form.payNowMethod, note: "Received at issue" });
+    }
+
+    // Archive the issued PDF (private Storage) and give a local copy, as before.
+    const full = await getDocumentFull(id);
+    const pdf = await buildDocumentPdf({ business: { id: full.bizId, ...business.value }, d: full, payments: full.payments, creditNotes: full.creditNotes });
+    await storePdf({ collectionName: "documents", id, bizId: full.bizId, number: full.number, currentVersion: 0, blob: pdfBlob(pdf) });
+    pdf.save(`${full.number}.pdf`);
+
+    window.location.href = `/admin/documents/${id}/`;
   } catch (e) {
-    doc.setFont("Montserrat", "bold");
+    console.error(e);
+    errorText.value = e.message || "Could not save.";
+    saving.value = false;
   }
-
-  const textStartX = logoData ? 115 : 40;
-  //   doc.setFontSize(20).setTextColor(255, 255, 255);
-  doc.setFontSize(20).setTextColor(primaryAmber[0], primaryAmber[1], primaryAmber[2]);
-  doc.text("YORK GARAGE PROS", textStartX, 50);
-
-  doc.setFontSize(8).setTextColor(200, 200, 200);
-  doc.text(`${business.website} | ${business.email}`, textStartX, 63);
-  doc.text(`${business.phone} | ${business.address}`, textStartX, 73);
-
-  // Business Contacts in Header
-  //   doc.setFontSize(9).setTextColor(245, 158, 11); // Amber
-
-  //   doc.setFontSize(9).setTextColor(primaryAmber[0]);
-  //   doc.text(`Phone: ${business.phone}`, textStartX, 85);
-  //   doc.text(`Email: ${business.email}`, textStartX, 98);
-
-  doc.setFontSize(24).setTextColor(255, 255, 255);
-  doc.text(form.type, 550, 75, { align: "right" });
-
-  // 3. CLIENT DETAILS & DOCUMENT INFO
-  let clientY = 160;
-  let clientHeader = "BILL TO:"; // Default for Invoice
-  if (form.type === "RECEIPT") {
-    clientHeader = "CUSTOMER DETAILS:";
-  } else if (form.type === "QUOTE") {
-    clientHeader = "PROPOSAL FOR:";
-  }
-
-  doc.setTextColor(deepSlate[0]).setFontSize(10).setFont("Montserrat-Bold", "bold");
-  doc.text(clientHeader, 40, clientY);
-
-  doc.setFont("Montserrat-Bold", "bold").setFontSize(11).setTextColor(0);
-  doc.text(form.clientName || "Valued Customer", 40, clientY + 15);
-
-  doc.setFont("Montserrat", "normal").setFontSize(9).setTextColor(80);
-  const clientLines = [form.address, form.phone, form.email].filter(Boolean);
-  doc.text(clientLines, 40, clientY + 30);
-
-  // Right Side: Doc Info
-  const infoX = 420;
-  doc.setFont("Montserrat-Bold", "bold").setFontSize(10).setTextColor(deepSlate[0]);
-  doc.text("DOCUMENT INFO:", infoX, clientY);
-  doc.setFont("Montserrat", "normal").setFontSize(9).setTextColor(80);
-  doc.text(`${form.type} #: ${form.number || "---"}`, infoX, clientY + 15);
-  doc.text(`Date: ${form.issueDate}`, infoX, clientY + 30);
-
-  if (form.type !== "RECEIPT" && form.dueDate) {
-    const dueDateLabel = `${form.type === "QUOTE" ? "Valid Until" : "Due Date"}: ${
-      form.dueDate
-    }`;
-    doc.text(dueDateLabel, infoX, clientY + 45);
-  } else if (form.type === "RECEIPT") {
-    doc.setFont("Montserrat-Bold", "bold").setTextColor(34, 197, 94);
-    doc.text(`PAID VIA: ${form.paymentMethod.toUpperCase()}`, infoX, clientY + 45);
-  }
-
-  // 4. THE TABLE
-  autoTable(doc, {
-    startY: 300,
-    head: [["DESCRIPTION", "QTY", "PRICE", "TOTAL"]],
-    body: form.items.map((i) => [
-      i.desc,
-      i.qty,
-      `$${Number(i.price).toFixed(2)}`,
-      `$${(i.qty * i.price).toFixed(2)}`,
-    ]),
-    theme: "striped",
-    headStyles: { fillColor: deepSlate, font: "Montserrat-Bold", fontStyle: "bold" },
-    styles: { font: "Montserrat", fontSize: 9 },
-    columnStyles: {
-      1: { halign: "center" },
-      2: { halign: "right" },
-      3: { halign: "right" },
-    },
-  });
-
-  // 5. TOTALS SECTION
-  // --- 5. POSITIONING THE SUMMARY SECTION ---
-  // Get the page height (A4 is ~842pt)
-  const pageHeight = doc.internal.pageSize.height;
-  const pageMidPoint = pageHeight / 2 + 100;
-
-  // If the table ends above the midpoint, jump to the midpoint.
-  // If the table is long and goes past the midpoint, start 30pt below the table.
-  let finalY = Math.max(doc.lastAutoTable.finalY + 30, pageMidPoint);
-
-  doc.setFont("Montserrat", "normal").setFontSize(10).setTextColor(80);
-  doc.text("Subtotal:", 365, finalY + 10);
-  doc.text(`$${subtotal.value.toFixed(2)}`, 550, finalY + 10, { align: "right" });
-
-  doc.setFont("Montserrat-Bold", "bold").setFontSize(10).setTextColor(80);
-  doc.text(`Discount (${form.promoLabel || "Promo"}):`, 365, finalY + 25);
-  doc.text(`-$${calculatedDiscount.value.toFixed(2)}`, 550, finalY + 25, { align: "right" });
-
-  if (form.taxEnabled) {
-    doc.setFont("Montserrat", "normal").setFontSize(10).setTextColor(80);
-    doc.text("HST (13%):", 365, finalY + 40);
-    doc.text(`$${taxAmount.value.toFixed(2)}`, 550, finalY + 40, { align: "right" });
-    doc.setFont("Montserrat", "normal").setFontSize(7).setTextColor(150);
-    doc.text("HST #: 72148 0762 RT0001", 365, finalY + 49);
-  }
-
-  // Total Box
-  const boxStart = finalY + 60;
-  doc.setFillColor(primaryAmber[0], primaryAmber[1], primaryAmber[2]);
-  doc.roundedRect(350, boxStart, 210, 40, 8, 8, "F");
-  doc
-    .setFont("Montserrat-Bold", "bold")
-    .setFontSize(12)
-    .setTextColor(deepSlate[0], deepSlate[1], deepSlate[2]);
-  const totalLabel =
-    form.type === "RECEIPT"
-      ? "TOTAL PAID"
-      : form.type === "QUOTE"
-      ? "ESTIMATED TOTAL"
-      : "TOTAL DUE";
-  doc.text(totalLabel, 365, boxStart + 26);
-  doc.text(`$${grandTotal.value.toFixed(2)}`, 550, boxStart + 26, { align: "right" });
-
-  // Deposit & Balance Due (INVOICE only)
-  let lastSectionY = boxStart + 40;
-  if (form.type === "INVOICE" && form.deposit > 0) {
-    const depY = boxStart + 55;
-    doc.setFont("Montserrat", "normal").setFontSize(10).setTextColor(80);
-    doc.text("Less Deposit:", 365, depY);
-    doc.text(`-$${Number(form.deposit).toFixed(2)}`, 550, depY, { align: "right" });
-
-    doc.setFillColor(deepSlate[0], deepSlate[1], deepSlate[2]);
-    doc.roundedRect(350, depY + 10, 210, 40, 8, 8, "F");
-    doc
-      .setFont("Montserrat-Bold", "bold")
-      .setFontSize(12)
-      .setTextColor(primaryAmber[0], primaryAmber[1], primaryAmber[2]);
-    doc.text("BALANCE DUE", 365, depY + 35);
-    doc.text(`$${balanceDue.value.toFixed(2)}`, 550, depY + 35, { align: "right" });
-    lastSectionY = depY + 50;
-  }
-
-  // 6. NOTES SECTION
-  if (form.notes) {
-    const notesY = Math.max(finalY + 180, lastSectionY + 30);
-    doc.setFont("Montserrat-Bold", "bold").setFontSize(10).setTextColor(deepSlate[0]);
-    doc.text("NOTES & REMARKS:", 40, notesY);
-    doc.setFont("Montserrat", "normal").setFontSize(9).setTextColor(80);
-    const splitNotes = doc.splitTextToSize(form.notes, 520);
-    doc.text(splitNotes, 40, notesY + 15);
-  }
-
-  // 7. SAVE
-  doc.save(`${form.type}_${form.number || "Draft"}.pdf`);
-
-  // 8. Trigger the cloud upload in the background
-  try {
-    await uploadPdfToFirebase(doc);
-    alert("Document saved to cloud and downloaded!");
-  } catch (err) {
-    alert("Downloaded locally, but failed to save to database.");
-  }
-};
+}
 </script>
+
 
 <style scoped>
 @import "../../styles/global.css";
@@ -873,5 +688,47 @@ gmpx-place-autocomplete-element::part(input) {
 gmpx-place-autocomplete-element::part(input):focus {
   border-color: #f59e0b; /* Amber-500 */
   box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
+}
+</style>
+
+<style scoped>
+/* Phase 2 additions */
+.banner {
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #fde68a;
+  padding: 12px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  margin: 0 0 20px;
+}
+.banner.bad {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fecaca;
+}
+.hint {
+  color: #94a3b8;
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+.taxable-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #94a3b8;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.taxable-toggle input {
+  width: auto;
+}
+select:disabled,
+input:disabled {
+  opacity: 0.7;
+}
+.generate-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 </style>

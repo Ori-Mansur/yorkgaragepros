@@ -1,0 +1,13 @@
+---
+// One invoice / quote / receipt / credit note with its payments and history.
+import "../../../styles/global.css";
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import DocumentPage from "../../../components/vue/admin/DocumentPage.vue";
+
+const { id } = Astro.params;
+if (!id || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return Astro.redirect("/admin/dashboard/", 302);
+---
+
+<AdminLayout title="Document">
+    <DocumentPage client:only="vue" id={id} />
+</AdminLayout>

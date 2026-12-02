@@ -1,0 +1,10 @@
+---
+// New invoice / quote / receipt, credit note (?creditFor=id) or revised invoice (?replaces=id).
+import "../../../styles/global.css";
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import NewDocumentPage from "../../../components/vue/admin/NewDocumentPage.vue";
+---
+
+<AdminLayout title="New document">
+    <NewDocumentPage client:only="vue" />
+</AdminLayout>
