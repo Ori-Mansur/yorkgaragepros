@@ -1,0 +1,44 @@
+<template>
+  <AdminGate :biz="biz" :owner-only="ownerOnly" :global-title="globalTitle">
+    <component :is="view" v-bind="viewProps" />
+  </AdminGate>
+</template>
+
+<script setup>
+// The one entry point for every admin page. Astro pages under src/pages/admin/
+// only pick the screen and pass the URL parameters; the same screens serve
+// every business (the business comes from the URL slug, via AdminGate).
+import { computed, defineAsyncComponent } from "vue";
+import AdminGate from "./AdminGate.vue";
+
+const props = defineProps({
+  screen: { type: String, required: true },
+  biz: { type: String, default: "" },
+  id: { type: String, default: "" },
+  redirect: { type: String, default: "" },
+});
+
+const SCREENS = {
+  documents: () => import("./DocumentsList.vue"),
+  new: () => import("../InvoiceCreator.vue"),
+  document: () => import("./DocumentDetail.vue"),
+  presets: () => import("./PresetsPage.vue"),
+  pricing: () => import("./PricingPage.vue"),
+  numbering: () => import("./NumberingPage.vue"),
+  settings: () => import("./SettingsPage.vue"),
+  overview: () => import("./OverviewPage.vue"),
+  home: () => import("./AdminRedirect.vue"),
+  redirect: () => import("./AdminRedirect.vue"),
+};
+const OWNER_ONLY = ["settings", "overview"];
+const TITLES = { settings: "Settings", overview: "Overview", home: "Admin", redirect: "Admin" };
+
+const view = defineAsyncComponent(SCREENS[props.screen] || SCREENS.home);
+const ownerOnly = OWNER_ONLY.includes(props.screen);
+const globalTitle = TITLES[props.screen] || "Admin";
+const viewProps = computed(() => {
+  if (props.screen === "document") return { id: props.id };
+  if (props.screen === "home" || props.screen === "redirect") return { target: props.redirect || "home", id: props.id };
+  return {};
+});
+</script>

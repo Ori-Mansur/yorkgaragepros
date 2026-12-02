@@ -6,9 +6,6 @@
           <h2>Pricing</h2>
           <span class="sub-brand">Supplier costs, pricing rules, job costs and lead costs (admin only, never shown to customers)</span>
         </div>
-        <div class="doc-toggle">
-          <button v-for="b in businessList" :key="b.id" :class="{ active: bizId === b.id }" @click="bizId = b.id">{{ b.name }}</button>
-        </div>
       </header>
 
       <p v-if="error" class="adm-msg bad">{{ error }}</p>
@@ -32,8 +29,8 @@
         <label class="section-label">Supplier price list</label>
         <p class="muted" style="margin-top: 0">
           Change a cost and the screen shows the selling price it affects.
-          <template v-if="pricing?.profile === 'auto'">Parts use the parts markup below; other items keep their current markup.</template>
-          <template v-else>Doors use the rule (cost + {{ money(pricing?.doorMarkup || 0) }}, rounded up to {{ money(pricing?.roundTo || 0) }}, minus delivery/removal); options keep their current markup.</template>
+          <template v-if="features.customParts">Parts use the parts markup below. </template>
+          <template v-if="features.doorPackages">Doors use the rule (cost + {{ money(pricing?.doorMarkup || 0) }}, rounded up to {{ money(pricing?.roundTo || 0) }}, minus delivery/removal); options keep their current markup.</template>
         </p>
         <div class="adm-table-wrap">
           <table class="adm-table">
@@ -101,8 +98,8 @@
         <button class="adm-btn primary" style="margin-top: 10px" :disabled="busy" @click="saveBySize">Save prices by size</button>
       </section>
 
-      <!-- ===== The Car Matcher rules ===== -->
-      <section class="section-group" v-if="pricing?.profile === 'auto'">
+      <!-- ===== Parts / labour / oil change rules (by feature) ===== -->
+      <section class="section-group" v-if="pricing && (features.customParts || features.labour || features.oilChange)">
         <label class="section-label">Parts, labour and oil changes</label>
         <div class="grid-layout">
           <label class="input-wrapper">
@@ -137,9 +134,9 @@
       </section>
 
       <!-- ===== Rules ===== -->
-      <section class="section-group" v-if="pricing && pricing.profile !== 'auto'">
-        <label class="section-label">{{ pricing.profile === "auto" ? "General" : "Pricing rules" }}</label>
-        <div class="grid-layout" v-if="pricing.profile !== 'auto'">
+      <section class="section-group" v-if="pricing && features.doorPackages">
+        <label class="section-label">Door pricing rules</label>
+        <div class="grid-layout">
           <label class="input-wrapper"><span class="field-hint">Supplier</span><input v-model="pricing.supplier" /></label>
           <label class="input-wrapper"><span class="field-hint">Door markup over cost ($)</span><input type="number" v-model.number="pricing.doorMarkup" /></label>
           <label class="input-wrapper"><span class="field-hint">Round up to nearest ($)</span><input type="number" v-model.number="pricing.roundTo" /></label>
@@ -149,7 +146,7 @@
           <label class="input-wrapper"><span class="field-hint">Delivery / removal line</span><input v-model="pricing.delivery.desc" /></label>
           <label class="input-wrapper"><span class="field-hint">Delivery / removal price ($)</span><input type="number" v-model.number="pricing.delivery.price" /></label>
         </div>
-        <label class="input-wrapper" style="margin-top: 12px" v-if="pricing.profile !== 'auto'">
+        <label class="input-wrapper" style="margin-top: 12px">
           <span class="field-hint">Included with every door at $0 (one per line)</span>
           <textarea v-model="includedText" rows="3"></textarea>
         </label>
@@ -189,7 +186,7 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
-import { loadBusinesses, sortedBusinesses } from "../../../js/admin/businesses.js";
+import { inject } from "vue";
 import { categoryLabel, loadPresets, updatePreset, updatePresetCost, updatePresetPrice } from "../../../js/admin/presets.js";
 import {
   LEAD_SOURCES,
@@ -203,9 +200,10 @@ import {
 } from "../../../js/admin/pricing.js";
 import { money, round2 } from "../../../js/admin/money.js";
 
-const params = new URLSearchParams(window.location.search);
-const businesses = ref({});
-const bizId = ref(params.get("biz") || "ygp");
+// Current business (from the URL, resolved by AdminGate); its features decide the sections.
+const { business } = inject("admin");
+const bizId = computed(() => business.value.id);
+const features = computed(() => business.value.features || {});
 const presets = ref([]);
 const pricing = ref(null);
 const drafts = ref({}); // preset id -> cost being edited (string)
@@ -214,7 +212,6 @@ const busy = ref(false);
 const error = ref("");
 const notice = ref("");
 
-const businessList = computed(() => sortedBusinesses(businesses.value).filter((b) => b.active !== false));
 const mine = computed(() => presets.value.filter((p) => p.bizId === bizId.value));
 // How much of the server-side starting price list is not loaded yet.
 const starter = ref(null);
@@ -253,8 +250,7 @@ const includedText = computed({
 async function load() {
   error.value = "";
   try {
-    const [b, list, pr] = await Promise.all([loadBusinesses(), loadPresets(), loadPricing(bizId.value)]);
-    businesses.value = b;
+    const [list, pr] = await Promise.all([loadPresets(bizId.value), loadPricing(bizId.value)]);
     presets.value = list;
     pricing.value = pr;
     loadedOilCost.value = pr.oil?.oilCost ?? null;
@@ -267,13 +263,6 @@ async function load() {
   }
 }
 onMounted(load);
-watch(bizId, () => {
-  notice.value = "";
-  const url = new URL(window.location.href);
-  url.searchParams.set("biz", bizId.value);
-  window.history.replaceState(null, "", url);
-  load();
-});
 
 async function run(fn, ok) {
   busy.value = true;
@@ -331,7 +320,7 @@ function saveRules() {
 }
 
 function loadStarter() {
-  if (!confirm(`Add ${starterCount.value} starting presets and pricing settings for ${businesses.value[bizId.value]?.name}?`)) return;
+  if (!confirm(`Add ${starterCount.value} starting presets and pricing settings for ${business.value.name}?`)) return;
   let r = null;
   run(async () => {
     r = await loadStarterPriceList(bizId.value);

@@ -3,7 +3,7 @@
     <div class="invoice-generator">
       <header class="header">
         <div class="brand">
-          <h2>{{ business?.name || "York Garage Pros" }}</h2>
+          <h2>{{ business?.name }}</h2>
           <span class="sub-brand">Document Management System</span>
         </div>
 
@@ -35,12 +35,6 @@
       <section class="section-group">
         <label class="section-label">Document Tracking</label>
         <div class="grid-layout">
-          <div class="input-wrapper">
-            <span class="field-hint">BUSINESS</span>
-            <select v-model="form.bizId" :disabled="mode !== 'new'">
-              <option v-for="b in businessList" :key="b.id" :value="b.id">{{ b.name }}</option>
-            </select>
-          </div>
           <div class="input-wrapper">
             <span class="field-hint">REFERENCE NUMBER</span>
             <input disabled :value="nextNumberLabel" />
@@ -102,6 +96,11 @@
           <input v-model="form.billTo.address" placeholder="Service address (with postal code)" class="span-all" />
           <input v-model="form.billTo.email" placeholder="Email Address" />
           <input v-model="form.billTo.phone" placeholder="(000) 000-0000" />
+          <template v-if="features.vehicleFields">
+            <input v-model="form.vehicle.description" placeholder="Vehicle: year / make / model" class="span-all" />
+            <input v-model="form.vehicle.vin" placeholder="VIN" />
+            <input v-model="form.vehicle.odometer" placeholder="Odometer (km)" />
+          </template>
         </div>
       </section>
 
@@ -118,7 +117,7 @@
           </select>
           <p v-else class="hint">
             No presets for {{ business?.name || "this business" }} yet.
-            <a :href="`/admin/presets/?biz=${form.bizId}`" style="color: #f59e0b">Add presets</a>
+            <a :href="link('presets/')" style="color: #f59e0b">Add presets</a>
           </p>
         </div>
         <div v-for="(item, index) in form.items" :key="index" class="item-row" :class="{ missing: item.priceMissing }">
@@ -147,13 +146,13 @@
           <button class="remove-btn" @click="removeItem(index)" title="Remove">✕</button>
         </div>
         <button class="add-btn" @click="addItem">+ ADD LINE ITEM</button>
-        <!-- The Car Matcher: oil change, one-off parts, labour -->
-        <template v-if="mode !== 'credit' && pricing?.profile === 'auto'">
+        <!-- Oil change / one-off parts / labour: shown by the business's features -->
+        <template v-if="mode !== 'credit' && pricing && (features.oilChange || features.customParts || features.labour)">
           <div class="adm-row" style="margin-top: 8px">
-            <button class="adm-btn" @click="auto.panel = auto.panel === 'oil' ? '' : 'oil'">+ Oil change</button>
-            <button class="adm-btn" @click="auto.panel = auto.panel === 'part' ? '' : 'part'">+ Custom part</button>
-            <button class="adm-btn" @click="auto.panel = auto.panel === 'labour' ? '' : 'labour'">+ Labour</button>
-            <label class="taxable-toggle" style="margin-left: auto">
+            <button v-if="features.oilChange" class="adm-btn" @click="auto.panel = auto.panel === 'oil' ? '' : 'oil'">+ Oil change</button>
+            <button v-if="features.customParts" class="adm-btn" @click="auto.panel = auto.panel === 'part' ? '' : 'part'">+ Custom part</button>
+            <button v-if="features.labour" class="adm-btn" @click="auto.panel = auto.panel === 'labour' ? '' : 'labour'">+ Labour</button>
+            <label v-if="features.labour" class="taxable-toggle" style="margin-left: auto">
               <input type="checkbox" v-model="form.labourShown" /> Show labour as its own line
             </label>
           </div>
@@ -170,7 +169,7 @@
           <div v-if="auto.panel === 'part'" class="summary-card" style="margin-top: 12px">
             <div class="grid-layout">
               <div class="input-wrapper span-all"><span class="field-hint">PART (SHOWN TO CUSTOMER)</span><input v-model="auto.partDesc" placeholder="Front brake pads" /></div>
-              <div class="input-wrapper"><span class="field-hint">VEHICLE (YEAR / MAKE / MODEL)</span><input v-model="auto.vehicle" placeholder="2014 Honda Civic" /></div>
+              <div v-if="features.vehicleFields" class="input-wrapper"><span class="field-hint">VEHICLE (YEAR / MAKE / MODEL)</span><input v-model="auto.vehicle" placeholder="2014 Honda Civic" /></div>
               <div class="input-wrapper"><span class="field-hint">PART NUMBER</span><input v-model="auto.partNumber" /></div>
               <div class="input-wrapper"><span class="field-hint">SUPPLIER (INTERNAL)</span><input v-model="auto.supplier" /></div>
               <div class="input-wrapper"><span class="field-hint">MY COST (INTERNAL)</span><input v-model.number="auto.partCost" type="number" step="0.01" min="0" /></div>
@@ -193,7 +192,7 @@
           </p>
         </template>
 
-        <button v-if="mode !== 'credit' && pricing?.profile === 'doors'" class="add-btn" style="margin-top: 8px" @click="custom.open = !custom.open">
+        <button v-if="mode !== 'credit' && pricing && features.doorPackages" class="add-btn" style="margin-top: 8px" @click="custom.open = !custom.open">
           {{ custom.open ? "CLOSE CUSTOM SIZE" : "+ CUSTOM SIZE DOOR" }}
         </button>
         <div v-if="custom.open" class="summary-card" style="margin-top: 12px">
@@ -262,7 +261,7 @@
             <span class="total-amount">{{ money(profit.profit) }}</span>
           </div>
         </div>
-        <p v-if="profit.belowFloor" class="banner bad" style="margin-top: 12px">
+        <p v-if="features.perDoorProfitWarning && profit.belowFloor" class="banner bad" style="margin-top: 12px">
           Profit is {{ money(profit.perDoor) }} per door, below your {{ money(profit.floor) }} minimum.
         </p>
         <p v-if="profit.missingCost.length" class="hint">No cost entered for: {{ profit.missingCost.join(", ") }} (counted as $0).</p>
@@ -341,7 +340,7 @@
 // Numbers are assigned when saving (Firestore transaction), never in advance.
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { setOptions, importLibrary } from "@googlemaps/js-api-loader";
-import { loadBusinesses, sortedBusinesses } from "../../js/admin/businesses.js";
+import { inject } from "vue";
 import {
   counterId,
   createDocument,
@@ -375,7 +374,10 @@ const creditFor = params.get("creditFor");
 const replaces = params.get("replaces");
 const mode = creditFor ? "credit" : replaces ? "revise" : "new";
 
-const businesses = ref({});
+// Current business (from the URL, resolved by AdminGate): its record holds the
+// defaults and the features that decide which tools are shown.
+const { business, link } = inject("admin");
+const features = computed(() => business.value?.features || {});
 const counters = ref({});
 const source = ref(null);
 const loadError = ref("");
@@ -384,7 +386,7 @@ const saving = ref(false);
 
 const form = reactive({
   type: ["QUOTE", "INVOICE", "RECEIPT"].includes(params.get("type")) ? params.get("type") : "RECEIPT",
-  bizId: params.get("biz") || "ygp",
+  bizId: business.value.id,
   issueDate: todayISO(),
   dueDate: "",
   validUntil: "",
@@ -394,22 +396,21 @@ const form = reactive({
   payNowAmount: 0,
   payNowMethod: "E-Transfer",
   billTo: { clientName: "", address: "", email: "", phone: "" },
-  notes: "1-year warranty on parts and labour",
+  notes: business.value.defaultNotes || "",
   promoLabel: "",
   discountType: "fixed",
   discountValue: 0,
   hstEnabled: true,
   reason: "",
   labourShown: true,
-  items: [{ desc: "Spring", qty: 1, price: 325, taxable: true }],
+  vehicle: { description: "", vin: "", odometer: "" },
+  items: [{ desc: "", qty: 1, price: 0, taxable: true }],
 });
 
 const docType = computed(() => (mode === "credit" ? "CREDIT_NOTE" : mode === "revise" ? "INVOICE" : form.type));
 const docTitle = computed(
   () => ({ INVOICE: mode === "revise" ? "Revised invoice" : "Invoice", QUOTE: form.quoteKind === "estimate" ? "Estimate" : "Quote", RECEIPT: "Receipt", CREDIT_NOTE: "Credit note" })[docType.value]
 );
-const businessList = computed(() => sortedBusinesses(businesses.value).filter((b) => b.active !== false));
-const business = computed(() => businesses.value[form.bizId]);
 const totals = computed(() => computeTotals(form.items, form));
 const totalLabel = computed(
   () => ({ RECEIPT: "Total Paid", QUOTE: "Quoted Total", CREDIT_NOTE: "Total Credit", INVOICE: "Invoice Total" })[docType.value]
@@ -457,7 +458,6 @@ async function loadPricingFor(bizId, keepCosting = false) {
     costing.leadCost = costing.leadSource ? pricing.value.leadCosts?.[costing.leadSource] ?? 0 : 0;
   }
 }
-watch(() => form.bizId, (b, old) => old && mode === "new" && loadPricingFor(b));
 function onLeadSource() {
   costing.leadCost = pricing.value?.leadCosts?.[costing.leadSource] ?? 0;
 }
@@ -471,7 +471,7 @@ const profit = computed(() =>
   })
 );
 
-// --- The Car Matcher: oil change, one-off parts, labour (costs stay internal)
+// --- Oil change, one-off parts, labour (by feature; costs stay internal)
 const auto = reactive({ panel: "", oilCost: null, filterCost: null, oilPrice: null, ecoFee: null, partDesc: "", vehicle: "", partNumber: "", supplier: "", partCost: null, partQty: 1, partPrice: null, hours: 1, rate: null });
 const blank = (v) => v === null || v === undefined || v === "";
 function resetAuto() {
@@ -541,12 +541,11 @@ const removeItem = (index) => form.items.length > 1 && form.items.splice(index, 
 
 onMounted(async () => {
   try {
-    const [biz, ctr, pre] = await Promise.all([loadBusinesses(), loadCounters(), loadPresets().catch(() => [])]);
-    businesses.value = biz;
+    const [ctr, pre] = await Promise.all([loadCounters(form.bizId), loadPresets(form.bizId).catch(() => [])]);
     counters.value = ctr;
     presets.value = pre;
     await loadPricingFor(form.bizId, mode === "revise");
-    if (mode === "new" && biz[form.bizId]?.defaultNotes !== undefined) form.notes = biz[form.bizId].defaultNotes;
+    if (mode === "new") form.depositPct = Number(business.value.defaultDepositPct) || 0;
     if (mode !== "new") await loadSource(creditFor || replaces);
   } catch (e) {
     loadError.value = e.message;
@@ -557,11 +556,12 @@ onMounted(async () => {
 async function loadSource(id) {
   const d = await getDocumentFull(id);
   if (!d) throw new Error("Original invoice not found.");
+  if (d.bizId !== form.bizId) throw new Error(`${d.number} belongs to another business.`);
   if (d.legacy) throw new Error("Old records can be credited or revised after the data cleanup phase.");
   if (d.type !== "INVOICE") throw new Error(`${d.number} is not an invoice.`);
   if (d.status === "void") throw new Error(`${d.number} is void.`);
   source.value = d;
-  form.bizId = d.bizId;
+  if (d.vehicle) form.vehicle = { description: "", vin: "", odometer: "", ...d.vehicle };
   form.billTo = { clientName: d.billTo.clientName || "", address: d.billTo.address || "", email: d.billTo.email || "", phone: d.billTo.phone || "" };
   form.hstEnabled = (d.hstRate ?? 0.13) > 0;
   form.notes = mode === "credit" ? "" : d.notes || "";
@@ -623,7 +623,7 @@ function validate() {
   if (mode === "credit" && source.value && totals.value.total > source.value.total - (source.value.creditTotal || 0) + 0.004) {
     return "The credit is larger than the invoice.";
   }
-  if (!counters.value[counterId(form.bizId, docType.value)]) return "Numbering is not set up yet: open Settings > Numbering.";
+  if (!counters.value[counterId(form.bizId, docType.value)]) return "Numbering is not set up yet for this business: open Numbering.";
   return "";
 }
 
@@ -634,6 +634,11 @@ async function save() {
   try {
     // Labour folded into part prices when the customer should not see it.
     const finalItems = foldPreview.value.lines;
+    // Always confirm which business the document is issued as.
+    if (!confirm(`Issue this ${docTitle.value.toLowerCase()} as ${business.value.name}?`)) {
+      saving.value = false;
+      return;
+    }
     const { id } = await createDocument({
       ...form,
       items: finalItems,
@@ -642,6 +647,7 @@ async function save() {
       creditReason: mode === "credit" ? form.reason : "",
       replacesDocId: mode === "revise" ? replaces : null,
       replaceReason: mode === "revise" ? form.reason : "",
+      vehicle: features.value.vehicleFields ? form.vehicle : null,
       costing:
         mode === "credit" || !pricing.value
           ? null
@@ -664,7 +670,7 @@ async function save() {
     await storePdf({ collectionName: "documents", id, bizId: full.bizId, type: full.type, number: full.number, currentVersion: 0, blob: pdfBlob(pdf) });
     pdf.save(`${full.number}.pdf`);
 
-    window.location.href = `/admin/documents/${id}/`;
+    window.location.href = link(`documents/${id}/`);
   } catch (e) {
     console.error(e);
     errorText.value = e.message || "Could not save.";

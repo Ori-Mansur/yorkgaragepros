@@ -16,37 +16,46 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 
 const REGION = "northamerica-northeast2";
 
-const STARTING_PRICING = {
-  ygp: {
-    profile: "doors",
-    supplier: "Dornett",
-    doorMarkup: 750, // package total = supplier cost + markup, rounded up
-    roundTo: 50,
-    maxDoorWidthFt: 19.5,
-    profitFloorPerDoor: 500,
-    doorLineTemplate: "{size} garage door, installed",
-    includedLines: ['Flush panel insulated R18 (2" thick)', "Hardware kit (hardware box, tracks, springs, weather stripping)"],
-    delivery: { desc: "Delivery and removal of old door", price: 150 },
-    jobCosts: [
-      { label: "Trailer / delivery", amount: 50, per: "job" },
-      { label: "Disposal", amount: 10, per: "door" },
-    ],
-    leadCosts: { Google: 0, HomeStars: 50, Referral: 0, Website: 0, "Flyer promo": 0, Other: 0 },
-  },
-  // The Car Matcher: parts at cost + markup, labour hours x rate, oil changes.
-  // Blank (null) = not set yet; Admin > Pricing asks for it before it is used.
-  carmatcher: {
-    profile: "auto",
-    supplier: "",
-    profitFloorPerDoor: 0,
-    partsMarkup: { type: "percent", value: null },
-    partsRoundTo: 1,
-    labourRate: null,
-    oil: { supplier: "Costco", oilCost: null, oilCostUpdatedAtISO: null, filterCost: 20, markup: null, roundTo: 1, ecoFee: null },
-    jobCosts: [],
-    leadCosts: { Google: 0, HomeStars: 0, Referral: 0, Website: 0, "Flyer promo": 0, Other: 0 },
-  },
+// Starting settings, by feature (a business gets the blocks for the features
+// enabled on its record in Settings > Businesses).
+const BASE_SETTINGS = {
+  supplier: "",
+  profitFloorPerDoor: 0,
+  jobCosts: [],
+  leadCosts: { Google: 0, HomeStars: 0, Referral: 0, Website: 0, "Flyer promo": 0, Other: 0 },
 };
+const DOOR_SETTINGS = {
+  supplier: "Dornett",
+  doorMarkup: 750, // package total = supplier cost + markup, rounded up
+  roundTo: 50,
+  maxDoorWidthFt: 19.5,
+  profitFloorPerDoor: 500,
+  doorLineTemplate: "{size} garage door, installed",
+  includedLines: ['Flush panel insulated R18 (2" thick)', "Hardware kit (hardware box, tracks, springs, weather stripping)"],
+  delivery: { desc: "Delivery and removal of old door", price: 150 },
+  jobCosts: [
+    { label: "Trailer / delivery", amount: 50, per: "job" },
+    { label: "Disposal", amount: 10, per: "door" },
+  ],
+  leadCosts: { Google: 0, HomeStars: 50, Referral: 0, Website: 0, "Flyer promo": 0, Other: 0 },
+};
+// Blank (null) = not set yet; Admin > Pricing asks for it before it is used.
+const AUTO_SETTINGS = {
+  partsMarkup: { type: "percent", value: null },
+  partsRoundTo: 1,
+  labourRate: null,
+  oil: { supplier: "Costco", oilCost: null, oilCostUpdatedAtISO: null, filterCost: 20, markup: null, roundTo: 1, ecoFee: null },
+};
+
+const hasAuto = (f) => !!(f.oilChange || f.labour || f.customParts);
+
+function startingSettings(features = {}) {
+  return {
+    ...BASE_SETTINGS,
+    ...(features.doorPackages ? DOOR_SETTINGS : {}),
+    ...(hasAuto(features) ? AUTO_SETTINGS : {}),
+  };
+}
 
 // [size, Dornett cost, door installed price]  (+ $150 delivery/removal = package total)
 const DOORS = [
@@ -90,16 +99,19 @@ const OPTIONS = [
 const slug = (s) =>
   s.toLowerCase().replace(/"/g, "in").replace(/'/g, "ft").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-const CARMATCHER = [
-  // [id suffix, name, description, kind, category, taxable]
-  ["service-oil-change", "Oil change", "Oil change (oil and filter)", "oilChange", "service", true],
-  ["labour-labour", "Labour", "Labour", "labour", "labour", true],
-  ["fee-eco-fee", "Eco fee", "Eco fee", "item", "fee", true],
+// [feature, id suffix, name, description, kind, category]
+const AUTO_PRESETS = [
+  ["oilChange", "service-oil-change", "Oil change", "Oil change (oil and filter)", "oilChange", "service"],
+  ["oilChange", "fee-eco-fee", "Eco fee", "Eco fee", "item", "fee"],
+  ["labour", "labour-labour", "Labour", "Labour", "labour", "labour"],
 ];
 
-function starterPresets(bizId) {
-  if (bizId === "carmatcher") {
-    return CARMATCHER.map(([suffix, name, description, kind, category, taxable]) => ({
+/** Starter presets for a business, from the features enabled on its record. */
+function starterPresets(bizId, features = {}) {
+  const out = [];
+  if (features.doorPackages) out.push(...doorPresets(bizId));
+  out.push(
+    ...AUTO_PRESETS.filter(([feature]) => features[feature]).map(([, suffix, name, description, kind, category]) => ({
       id: `${bizId}-${suffix}`,
       bizId,
       kind,
@@ -109,13 +121,16 @@ function starterPresets(bizId) {
       cost: null,
       supplier: "",
       costUpdatedAtISO: null,
-      taxable,
+      taxable: true,
       category,
       isEmergencyRate: false,
       active: true,
-    }));
-  }
-  if (bizId !== "ygp") return [];
+    }))
+  );
+  return out;
+}
+
+function doorPresets(bizId) {
   const now = new Date().toISOString();
   const doors = DOORS.map(([size, cost, price]) => ({
     id: `${bizId}-door-${slug(size)}`,
@@ -152,30 +167,33 @@ function starterPresets(bizId) {
   return [...doors, ...options];
 }
 
-function makeLoadStarterPriceList(assertAdmin) {
+function makeLoadStarterPriceList(assertBizAccess) {
   return onCall({ region: REGION, maxInstances: 1 }, async (request) => {
-    const email = await assertAdmin(request.auth);
     const bizId = String(request.data?.bizId || "");
+    const email = await assertBizAccess(request.auth, bizId);
     const dryRun = request.data?.dryRun !== false;
     const db = getFirestore();
-    const list = starterPresets(bizId);
+    const bizSnap = await db.collection("businesses").doc(bizId).get();
+    if (!bizSnap.exists) throw new HttpsError("not-found", "Unknown business.");
+    const features = bizSnap.data().features || {};
+    const list = starterPresets(bizId, features);
     const settingsRef = db.collection("settings").doc(`pricing_${bizId}`);
 
     const existing = list.length ? await db.getAll(...list.map((p) => db.collection("presets").doc(p.id))) : [];
     const missing = list.filter((_, i) => !existing[i].exists);
     const settingsSnap = await settingsRef.get();
-    const needSettings = !settingsSnap.exists && !!STARTING_PRICING[bizId];
+    const needSettings = !settingsSnap.exists;
     const result = { bizId, dryRun, total: list.length, toAdd: missing.length, settingsMissing: needSettings, added: 0 };
     if (dryRun) return result;
 
     const batch = db.batch();
     const stamp = { updatedAt: FieldValue.serverTimestamp(), updatedByEmail: email, createdAt: FieldValue.serverTimestamp(), createdByEmail: email };
     for (const { id, ...p } of missing) batch.set(db.collection("presets").doc(id), { ...p, ...stamp });
-    if (needSettings) batch.set(settingsRef, { ...STARTING_PRICING[bizId], bizId, updatedAtISO: new Date().toISOString(), ...stamp });
+    if (needSettings) batch.set(settingsRef, { ...startingSettings(features), bizId, updatedAtISO: new Date().toISOString(), ...stamp });
     await batch.commit();
     logger.info("loadStarterPriceList", { bizId, added: missing.length, settings: needSettings, by: email });
     return { ...result, added: missing.length };
   });
 }
 
-module.exports = { makeLoadStarterPriceList, starterPresets, STARTING_PRICING, DOORS };
+module.exports = { makeLoadStarterPriceList, starterPresets, startingSettings, DOORS };

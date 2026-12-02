@@ -1,10 +1,11 @@
 ---
-// New invoice / quote / receipt, credit note (?creditFor=id) or revised invoice (?replaces=id).
+// Admin page shell: picks the screen; AdminApp/AdminGate do sign-in, business and access.
 import "../../../styles/global.css";
 import AdminLayout from "../../../layouts/AdminLayout.astro";
-import NewDocumentPage from "../../../components/vue/admin/NewDocumentPage.vue";
+import AdminApp from "../../../components/vue/admin/AdminApp.vue";
+// Old URL, kept so bookmarks keep working.
 ---
 
-<AdminLayout title="New document">
-    <NewDocumentPage client:only="vue" />
+<AdminLayout title="Admin">
+    <AdminApp client:only="vue" screen="redirect" redirect="new" />
 </AdminLayout>

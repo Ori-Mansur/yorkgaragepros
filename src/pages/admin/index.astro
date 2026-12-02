@@ -1,4 +1,11 @@
 ---
-// /admin -> documents list
-return Astro.redirect("/admin/dashboard/", 302);
+// Admin page shell: picks the screen; AdminApp/AdminGate do sign-in, business and access.
+import "../../styles/global.css";
+import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminApp from "../../components/vue/admin/AdminApp.vue";
+
 ---
+
+<AdminLayout title="Admin">
+    <AdminApp client:only="vue" screen="home" />
+</AdminLayout>

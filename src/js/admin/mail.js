@@ -53,6 +53,7 @@ export async function sendPdfEmail({ business, to, subject, text, pdf, filename,
   const batch = writeBatch(db);
   const mailRef = doc(collection(db, "mail"));
   batch.set(mailRef, {
+    bizId: business.id, // per-business access (security rules); ignored by the extension
     to: email,
     from: `"${String(business.name).replace(/"/g, "")}" <${SENDER_ADDRESS}>`,
     replyTo: business.replyTo || SENDER_ADDRESS,

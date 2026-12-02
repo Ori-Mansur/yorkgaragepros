@@ -6,11 +6,6 @@
           <h2>Preset services</h2>
           <span class="sub-brand">Services and products to pick when building a quote or invoice</span>
         </div>
-        <div class="doc-toggle">
-          <button v-for="b in businessList" :key="b.id" :class="{ active: bizId === b.id }" @click="bizId = b.id">
-            {{ b.name }}
-          </button>
-        </div>
       </header>
 
       <p v-if="error" class="adm-msg bad">{{ error }}</p>
@@ -33,7 +28,7 @@
       </section>
 
       <section class="section-group">
-        <label class="section-label">{{ businesses[bizId]?.name }} · {{ shown.length }} presets</label>
+        <label class="section-label">{{ business.name }} · {{ shown.length }} presets</label>
         <div class="adm-table-wrap">
           <table class="adm-table">
             <thead>
@@ -84,7 +79,7 @@
     <!-- add / edit -->
     <div v-if="editing" class="adm-dialog" @click.self="editing = null">
       <div class="adm-stack">
-        <h3>{{ editing.id ? "Edit preset" : "New preset" }} · {{ businesses[editing.bizId]?.name }}</h3>
+        <h3>{{ editing.id ? "Edit preset" : "New preset" }} · {{ business.name }}</h3>
         <label class="input-wrapper"><span class="field-hint">Name (for you)</span><input v-model="editing.name" placeholder="Torsion spring replacement" /></label>
         <label class="input-wrapper">
           <span class="field-hint">Description shown on the invoice (optional, the name is used if blank)</span>
@@ -135,7 +130,7 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
-import { loadBusinesses, sortedBusinesses } from "../../../js/admin/businesses.js";
+import { inject } from "vue";
 import {
   PRESET_CATEGORIES,
   categoryLabel,
@@ -148,10 +143,10 @@ import {
 } from "../../../js/admin/presets.js";
 import { money } from "../../../js/admin/money.js";
 
-const params = new URLSearchParams(window.location.search);
-const businesses = ref({});
+// Current business (from the URL, resolved by AdminGate).
+const { business } = inject("admin");
 const presets = ref([]);
-const bizId = ref(params.get("biz") || "ygp");
+const bizId = computed(() => business.value.id);
 const category = ref("");
 const q = ref("");
 const showInactive = ref(false);
@@ -162,7 +157,6 @@ const notice = ref("");
 const dlgError = ref("");
 const editing = ref(null);
 
-const businessList = computed(() => sortedBusinesses(businesses.value).filter((b) => b.active !== false));
 const shown = computed(() => {
   const s = q.value.trim().toLowerCase();
   return presets.value.filter(
@@ -176,7 +170,7 @@ const shown = computed(() => {
 
 async function load() {
   try {
-    presets.value = await loadPresets();
+    presets.value = await loadPresets(bizId.value);
   } catch (e) {
     error.value = e.message;
   } finally {
@@ -184,21 +178,7 @@ async function load() {
   }
 }
 
-onMounted(async () => {
-  try {
-    businesses.value = await loadBusinesses();
-  } catch (e) {
-    error.value = e.message;
-  }
-  await load();
-});
-
-watch(bizId, () => {
-  notice.value = "";
-  const url = new URL(window.location.href);
-  url.searchParams.set("biz", bizId.value);
-  window.history.replaceState(null, "", url);
-});
+onMounted(load);
 
 function openEdit(p) {
   dlgError.value = "";

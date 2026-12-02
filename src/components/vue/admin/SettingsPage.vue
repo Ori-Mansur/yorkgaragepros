@@ -4,72 +4,73 @@
       <header class="header">
         <div class="brand">
           <h2>Settings</h2>
-          <span class="sub-brand">Businesses, document numbering, admins and file links</span>
+          <span class="sub-brand">Businesses, admins and permissions, file links, backups (owner only)</span>
         </div>
       </header>
       <p v-if="error" class="adm-msg bad">{{ error }}</p>
       <p v-if="notice" class="adm-msg good">{{ notice }}</p>
 
-      <!-- ===== Numbering ===== -->
-      <section class="section-group">
-        <label class="section-label">Document numbering</label>
+      <!-- ===== One-time upgrade of existing business records ===== -->
+      <section class="section-group" v-if="upgrades.length">
+        <label class="section-label">Update business records (one time)</label>
         <p class="muted" style="margin-top: 0">
-          Each sequence is set up once. After that numbers are assigned automatically when a document is saved, always +1,
-          and can never be changed or reused. Prefix can be blank; padding adds leading zeros (7 gives 0000046, like Wix).
-          For The Car Matcher, enter a starting number after the highest Wix number.
+          Pages now read each business's URL name and features from its record. These fields are missing and will be
+          <strong>added</strong> (nothing existing is changed or removed). A copy of each record is saved first, so this can be undone.
+          Ticks are suggested from each business's presets and pricing; adjust before applying.
         </p>
-        <div v-for="b in businessList" :key="b.id" style="margin-bottom: 18px">
-          <strong>{{ b.name }}</strong>
-          <div class="adm-table-wrap">
-            <table class="adm-table">
-              <thead><tr><th>Type</th><th>Prefix</th><th>Padding</th><th>Next number</th><th>Looks like</th><th>Existing records</th><th></th></tr></thead>
-              <tbody>
-                <tr v-for="t in TYPES" :key="t">
-                  <td>{{ DOC_TYPES[t] }}</td>
-                  <template v-if="counters[`${b.id}_${t}`]">
-                    <td>{{ counters[`${b.id}_${t}`].prefix || "(none)" }}</td>
-                    <td>{{ counters[`${b.id}_${t}`].pad || "—" }}</td>
-                    <td colspan="2"><strong>{{ fmt(counters[`${b.id}_${t}`]) }}</strong></td>
-                  </template>
-                  <template v-else>
-                    <td><input v-model.trim="draft[`${b.id}_${t}`].prefix" placeholder="(none)" style="width: 90px" /></td>
-                    <td><input type="number" min="0" max="10" v-model.number="draft[`${b.id}_${t}`].pad" style="width: 70px" /></td>
-                    <td><input type="number" min="1" v-model.number="draft[`${b.id}_${t}`].next" style="width: 110px" /></td>
-                    <td class="muted">{{ fmt(draft[`${b.id}_${t}`]) }}</td>
-                  </template>
-                  <td>
-                    <template v-if="scan[b.prefixes?.[t]]?.count">
-                      {{ scan[b.prefixes[t]].count }} found, highest {{ b.prefixes[t] }}-{{ scan[b.prefixes[t]].highest }}
-                      <div v-if="scan[b.prefixes[t]].outliers.length" class="adm-msg bad" style="margin: 6px 0 0; font-size: 12px">
-                        Unusual numbers {{ scan[b.prefixes[t]].outliers.map((n) => `${b.prefixes[t]}-${n}`).join(", ") }}
-                        look like the old random fallback, so they are ignored. The data cleanup phase will review them.
-                      </div>
-                    </template>
-                    <span v-else class="muted">none</span>
-                  </td>
-                  <td>
-                    <span v-if="counters[`${b.id}_${t}`]" class="badge paid">set up</span>
-                    <button v-else class="adm-btn small primary" :disabled="busy" @click="setupCounter(b, t)">Set up</button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+        <div v-for="u in upgrades" :key="u.id" class="summary-card" style="margin-bottom: 12px">
+          <strong>{{ u.name }}</strong> <span class="muted">(id {{ u.id }})</span>
+          <div class="muted" style="font-size: 13px; margin: 6px 0">
+            Adds: {{ Object.keys(u.add).join(", ") }}<template v-if="u.add.slug">. URL: /admin/{{ u.add.slug }}/</template>
+          </div>
+          <div v-if="u.add.features" class="adm-row" style="font-size: 13px">
+            <label v-for="f in FEATURES" :key="f.key" class="adm-row" style="gap: 6px">
+              <input type="checkbox" v-model="u.add.features[f.key]" /> {{ f.label }}
+            </label>
           </div>
         </div>
+        <label v-if="legacyCount" class="input-wrapper" style="max-width: 420px">
+          <span class="field-hint">Records from before phase 2 ({{ legacyCount }}) belong to</span>
+          <select v-model="legacyOwner">
+            <option value="">(decide later)</option>
+            <option v-for="b in list" :key="b.id" :value="b.id">{{ b.name }}</option>
+          </select>
+        </label>
+        <button class="adm-btn primary" style="margin-top: 12px" :disabled="busy" @click="applyUpgrades">Apply</button>
       </section>
 
       <!-- ===== Businesses ===== -->
       <section class="section-group">
         <label class="section-label">Businesses</label>
-        <div class="adm-row" style="margin-bottom: 14px">
-          <button v-for="b in businessList" :key="b.id" class="adm-btn" :class="{ primary: editId === b.id }" @click="editBusiness(b.id)">
-            {{ b.name }}
-          </button>
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead><tr><th>Business</th><th>URL</th><th>Features</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="b in list" :key="b.id">
+                <td>
+                  <span class="badge" :style="{ background: b.colorPrimary || '#334155', color: '#0f172a' }">&nbsp;</span>
+                  <strong>{{ b.name }}</strong>
+                  <div v-if="b.ownsLegacyRecords" class="muted" style="font-size: 11px">owns records from before phase 2</div>
+                </td>
+                <td class="muted">/admin/{{ slugOf(b) }}/</td>
+                <td class="muted" style="font-size: 12px">{{ featureList(b) || "—" }}</td>
+                <td><span class="badge" :class="b.active === false ? 'void' : 'paid'">{{ b.active === false ? "Inactive" : "Active" }}</span></td>
+                <td><button class="adm-btn small" @click="editBusiness(b)">Edit</button></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-        <div v-if="edit" class="adm-stack">
+        <button class="add-btn" style="margin-top: 12px" @click="editBusiness(null)">+ ADD BUSINESS</button>
+
+        <div v-if="edit" class="summary-card adm-stack" style="margin-top: 16px">
+          <strong>{{ edit.id ? `Edit ${edit.name}` : "New business" }}</strong>
           <div class="grid-layout">
             <label class="input-wrapper"><span class="field-hint">Display name</span><input v-model="edit.name" /></label>
             <label class="input-wrapper"><span class="field-hint">Legal / registered name</span><input v-model="edit.legalName" /></label>
+            <label class="input-wrapper">
+              <span class="field-hint">URL name (/admin/…/)</span>
+              <input v-model.trim="edit.slug" placeholder="e.g. tireswap" />
+            </label>
             <label class="input-wrapper"><span class="field-hint">HST number</span><input v-model="edit.hstNumber" /></label>
             <label class="input-wrapper"><span class="field-hint">Phone</span><input v-model="edit.phone" /></label>
             <label class="input-wrapper"><span class="field-hint">Email shown on documents</span><input v-model="edit.email" /></label>
@@ -82,30 +83,76 @@
             <label class="input-wrapper"><span class="field-hint">Default deposit %</span><input type="number" v-model.number="edit.defaultDepositPct" /></label>
             <label class="input-wrapper"><span class="field-hint">Google review link</span><input v-model="edit.googleReviewUrl" placeholder="https://g.page/r/..." /></label>
             <label class="input-wrapper"><span class="field-hint">HomeStars profile link</span><input v-model="edit.homestarsUrl" /></label>
+            <label class="input-wrapper"><span class="field-hint">Order in switcher</span><input type="number" v-model.number="edit.sort" /></label>
           </div>
           <label class="input-wrapper"><span class="field-hint">Default notes on new documents</span><textarea v-model="edit.defaultNotes" rows="2"></textarea></label>
-          <label class="adm-row" style="font-size: 14px"><input type="checkbox" v-model="edit.active" /> Active</label>
-          <p class="muted" style="font-size: 12px">
-            Number formats are set per type under Document numbering above.
-          </p>
-          <button class="adm-btn primary" :disabled="busy" @click="saveBiz">Save {{ edit.name }}</button>
+
+          <label class="section-label" style="margin-top: 8px">Features</label>
+          <div class="adm-stack" style="font-size: 14px">
+            <label v-for="f in FEATURES" :key="f.key" class="adm-row" style="gap: 8px"><input type="checkbox" v-model="edit.features[f.key]" /> {{ f.label }}</label>
+          </div>
+
+          <label class="section-label" style="margin-top: 8px">Numbering defaults (used when a sequence is set up on its Numbering page)</label>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead><tr><th>Type</th><th>Prefix</th><th>Padding</th></tr></thead>
+              <tbody>
+                <tr v-for="t in DOC_TYPE_KEYS" :key="t">
+                  <td>{{ DOC_TYPES[t] }}</td>
+                  <td><input v-model.trim="edit.prefixes[t]" placeholder="(none)" style="width: 100px" /></td>
+                  <td><input type="number" min="0" max="10" v-model.number="edit.numberPad[t]" style="width: 70px" /></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <label class="adm-row" style="font-size: 14px"><input type="checkbox" v-model="edit.ownsLegacyRecords" /> Owns records from before phase 2 (shown in its document list until the data cleanup)</label>
+          <label class="adm-row" style="font-size: 14px"><input type="checkbox" v-model="edit.active" /> Active (shown in the switcher)</label>
+          <div class="adm-row">
+            <button class="adm-btn primary" :disabled="busy" @click="saveBiz">{{ edit.id ? "Save" : "Add business" }}</button>
+            <button class="adm-btn" @click="edit = null">Cancel</button>
+          </div>
         </div>
       </section>
 
-      <!-- ===== Admins ===== -->
+      <!-- ===== Admins & permissions ===== -->
       <section class="section-group">
-        <label class="section-label">Admins</label>
+        <label class="section-label">Admins and business access</label>
         <p class="muted" style="margin-top: 0">
-          People who can sign in to this admin with Google. {{ OWNER_EMAIL }} (owner) always has access.
+          One Google login for all businesses. {{ OWNER_EMAIL }} (owner) can open every business and this page. Other admins only see the
+          businesses ticked here; access is enforced by the database rules, not just the screen.
         </p>
-        <div v-for="a in admins" :key="a.id" class="adm-row" style="padding: 6px 0">
-          <span>{{ a.id }}</span>
-          <span class="muted" style="font-size: 12px">added {{ a.addedAtISO?.slice(0, 10) }}</span>
-          <button class="adm-btn small danger" :disabled="busy" @click="removeAdmin(a.id)">Remove</button>
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead>
+              <tr>
+                <th>Admin</th>
+                <th>All businesses</th>
+                <th v-for="b in list" :key="b.id">{{ b.name }}</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="a in admins" :key="a.id">
+                <td>{{ a.id }}</td>
+                <td><input type="checkbox" v-model="a.allBusinesses" /></td>
+                <td v-for="b in list" :key="b.id">
+                  <input type="checkbox" :disabled="a.allBusinesses" :checked="a.allBusinesses || a.businesses.includes(b.id)" @change="toggle(a, b.id, $event.target.checked)" />
+                </td>
+                <td>
+                  <div class="adm-row">
+                    <button class="adm-btn small primary" :disabled="busy" @click="saveAdmin(a)">Save</button>
+                    <button class="adm-btn small danger" :disabled="busy" @click="removeAdmin(a.id)">Remove</button>
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="!admins.length"><td :colspan="list.length + 3" class="muted">No other admins.</td></tr>
+            </tbody>
+          </table>
         </div>
         <div class="adm-row" style="margin-top: 10px">
-          <input v-model="newAdmin" type="email" placeholder="partner@gmail.com" style="min-width: 240px" />
-          <button class="adm-btn" :disabled="busy" @click="addAdmin">Add admin</button>
+          <input v-model="newAdmin" type="email" placeholder="partner@gmail.com" style="width: 260px" />
+          <button class="adm-btn" :disabled="busy" @click="addAdmin">Add admin (no access yet)</button>
         </div>
       </section>
 
@@ -113,52 +160,63 @@
       <section class="section-group">
         <label class="section-label">Old public file links</label>
         <p class="muted" style="margin-top: 0">
-          Files used to get public download links ("…?alt=media&amp;token=…") that worked for anyone who had them.
-          Revoking turns those links off. The files themselves are kept, and admins can still open them here.
+          Files used to get public download links ("…?alt=media&amp;token=…") that worked for anyone who had them. Revoking turns those links
+          off. The files themselves are kept, and admins can still open them here.
         </p>
         <div class="adm-row">
           <button class="adm-btn" :disabled="busy" @click="revoke(true)">Check (dry run)</button>
           <button class="adm-btn danger" :disabled="busy || !dryRun" @click="revoke(false)">Revoke all links</button>
         </div>
         <div v-if="dryRun" class="adm-msg" style="margin-top: 12px">
-          {{ dryRun.dryRun ? "Dry run" : "Done" }}: {{ dryRun.totalFiles }} files, {{ dryRun.withToken }} with a public link<span
-            v-if="!dryRun.dryRun"
+          {{ dryRun.dryRun ? "Dry run" : "Done" }}: {{ dryRun.totalFiles }} files, {{ dryRun.withToken }} with a public link<span v-if="!dryRun.dryRun"
             >, {{ dryRun.revoked }} revoked</span
           >.
           <span v-for="(n, f) in dryRun.byFolder" :key="f"> {{ f }}/: {{ n }}.</span>
         </div>
+      </section>
+
+      <!-- ===== Backups ===== -->
+      <section class="section-group">
+        <label class="section-label">Backups</label>
+        <p class="muted" style="margin: 0">Daily database and receipt-file backups are set up in the backups phase.</p>
       </section>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from "vue";
-import { collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc } from "firebase/firestore";
+import { computed, inject, onMounted, ref } from "vue";
+import { addDoc, collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { app, db } from "../../../js/firebase.js";
 import { OWNER_EMAIL, currentUser } from "../../../js/adminAuth.js";
-import { loadBusinesses, saveBusiness, sortedBusinesses } from "../../../js/admin/businesses.js";
-import { formatNumber, initCounter, loadCounters, scanExistingNumbers } from "../../../js/admin/docService.js";
+import {
+  DOC_TYPE_KEYS,
+  FEATURES,
+  blankBusiness,
+  createBusiness,
+  loadBusinesses,
+  saveBusiness,
+  slugOf,
+  sortedBusinesses,
+  validateSlug,
+} from "../../../js/admin/businesses.js";
 import { DOC_TYPES } from "../../../js/admin/money.js";
 
-const TYPES = ["INVOICE", "QUOTE", "RECEIPT", "CREDIT_NOTE"];
-
-const businesses = ref({});
-const counters = ref({});
-const scan = ref({});
-const draft = ref({}); // per sequence, before set-up: { prefix, pad, next }
-const fmt = (c) => (c && Number(c.next) > 0 ? formatNumber(c.prefix, c.next, c.pad) : "—");
+const { businesses } = inject("admin");
+const list = computed(() => sortedBusinesses(businesses.value));
 const admins = ref([]);
 const newAdmin = ref("");
-const editId = ref("ygp");
 const edit = ref(null);
 const dryRun = ref(null);
+const upgrades = ref([]);
+const legacyCount = ref(0);
+const legacyOwner = ref("");
 const busy = ref(false);
 const error = ref("");
 const notice = ref("");
 
-const businessList = computed(() => sortedBusinesses(businesses.value));
+const featureList = (b) => FEATURES.filter((f) => b.features?.[f.key]).map((f) => f.label.split(" (")[0].split(",")[0]).join(" · ");
 
 async function run(fn, ok) {
   busy.value = true;
@@ -167,64 +225,140 @@ async function run(fn, ok) {
   try {
     await fn();
     if (ok) notice.value = ok;
+    return true;
   } catch (e) {
     console.error(e);
     error.value = e.message;
+    return false;
   } finally {
     busy.value = false;
   }
 }
 
-async function load() {
-  const uid = currentUser()?.uid;
-  businesses.value = await loadBusinesses({ fresh: true, uid });
-  counters.value = await loadCounters();
-  const prefixes = {};
-  for (const b of Object.values(businesses.value)) Object.assign(prefixes, Object.fromEntries(Object.values(b.prefixes || {}).map((p) => [p, p])));
-  scan.value = await scanExistingNumbers(prefixes);
-  for (const b of Object.values(businesses.value)) {
-    for (const t of TYPES) {
-      const key = `${b.id}_${t}`;
-      if (!draft.value[key]) {
-        const prefix = b.prefixes?.[t] ?? "";
-        // Prefixed sequences continue from the highest existing number; others are entered by hand.
-        draft.value[key] = { prefix, pad: b.numberPad?.[t] ?? 0, next: prefix ? scan.value[prefix]?.suggestedNext ?? 1000 : null };
-      }
-    }
-  }
+async function reloadBusinesses() {
+  businesses.value = await loadBusinesses({ fresh: true });
+}
+
+async function loadAdmins() {
   const a = await getDocs(collection(db, "admins"));
-  admins.value = a.docs.map((d) => ({ id: d.id, ...d.data() }));
-  editBusiness(editId.value);
+  admins.value = a.docs.map((d) => ({ id: d.id, allBusinesses: d.data().allBusinesses === true, businesses: [...(d.data().businesses || [])] }));
 }
 
-function editBusiness(id) {
-  editId.value = id;
-  edit.value = businesses.value[id] ? JSON.parse(JSON.stringify(businesses.value[id])) : null;
+/** Businesses created before the business routes are missing slug/features: propose additions from their data. */
+async function buildUpgrades() {
+  const need = list.value.filter((b) => !b.slug || !b.features || b.ownsLegacyRecords === undefined);
+  if (!need.length) return (upgrades.value = []);
+  const [presetSnap, settingsSnap, docsSnap] = await Promise.all([
+    getDocs(collection(db, "presets")),
+    getDocs(collection(db, "settings")),
+    getDocs(collection(db, "documents")),
+  ]);
+  const presets = presetSnap.docs.map((d) => d.data());
+  const pricing = Object.fromEntries(settingsSnap.docs.map((d) => [d.id, d.data()]));
+  const legacy = docsSnap.docs.map((d) => d.data()).filter((d) => !d.bizId);
+  legacyCount.value = legacy.length;
+  // Suggest the business whose number prefixes match the old records.
+  const legacyPrefixes = new Set(legacy.map((d) => String(d.number || "").replace(/-\d+$/, "")));
+  const match = list.value.find((b) => Object.values(b.prefixes || {}).some((p) => p && legacyPrefixes.has(p)));
+  legacyOwner.value = list.value.some((b) => b.ownsLegacyRecords) ? "" : match?.id || "";
+
+  upgrades.value = need.map((b) => {
+    const mine = presets.filter((p) => p.bizId === b.id);
+    const pr = pricing[`pricing_${b.id}`] || {};
+    const has = (kind) => mine.some((p) => p.kind === kind);
+    const auto = pr.profile === "auto" || has("oilChange") || has("labour");
+    const doors = pr.profile === "doors" || has("door");
+    const add = {};
+    if (!b.slug) add.slug = b.id;
+    if (!b.features) {
+      add.features = {
+        doorPackages: doors,
+        perDoorProfitWarning: doors,
+        vehicleFields: auto,
+        customParts: auto,
+        oilChange: auto || has("oilChange"),
+        labour: auto || has("labour"),
+      };
+    }
+    if (b.ownsLegacyRecords === undefined) add.ownsLegacyRecords = false;
+    return { id: b.id, name: b.name, add, before: b };
+  });
 }
 
-onMounted(() => run(load));
-
-function setupCounter(b, t) {
-  const key = `${b.id}_${t}`;
-  const d = draft.value[key];
-  const next = Number(d.next);
-  if (!(next > 0) || !Number.isInteger(next)) return (error.value = "Enter a whole starting number.");
-  if (d.prefix && !/^[A-Za-z0-9-]{1,12}$/.test(d.prefix)) return (error.value = "Prefix: letters, digits and dashes only.");
-  const first = formatNumber(d.prefix, next, d.pad);
-  if (!confirm(`Start ${DOC_TYPES[t]} numbers for ${b.name} at ${first}? This cannot be changed later.`)) return;
+onMounted(() =>
   run(async () => {
-    await initCounter(b.id, t, d.prefix, next, d.pad);
-    counters.value = await loadCounters();
-  }, `${b.name} ${DOC_TYPES[t]} numbering set up. Next: ${first}.`);
+    await loadAdmins();
+    await buildUpgrades();
+  })
+);
+
+function applyUpgrades() {
+  const summary = upgrades.value.map((u) => `${u.name}: add ${Object.keys(u.add).join(", ")}`).join("\n");
+  const owner = list.value.find((b) => b.id === legacyOwner.value);
+  if (!confirm(`Apply these additions?\n\n${summary}${owner ? `\nOld records belong to: ${owner.name}` : ""}`)) return;
+  run(async () => {
+    const u0 = currentUser();
+    for (const u of upgrades.value) {
+      const add = { ...u.add };
+      if (legacyOwner.value) add.ownsLegacyRecords = u.id === legacyOwner.value;
+      const { id, ...before } = u.before;
+      // Backup of the record as it was, then add only the missing fields.
+      await addDoc(collection(db, "migrations"), {
+        kind: "business-settings-v1",
+        bizId: id,
+        before,
+        added: add,
+        at: serverTimestamp(),
+        atISO: new Date().toISOString(),
+        by: u0.email,
+      });
+      await saveBusiness(id, add);
+    }
+    await reloadBusinesses();
+    await buildUpgrades();
+  }, "Business records updated. A copy of each previous record is in the migrations collection.");
+}
+
+function editBusiness(b) {
+  const base = blankBusiness();
+  edit.value = b
+    ? {
+        ...base,
+        ...JSON.parse(JSON.stringify(b)),
+        slug: slugOf(b),
+        features: { ...base.features, ...(b.features || {}) },
+        prefixes: { ...base.prefixes, ...(b.prefixes || {}) },
+        numberPad: { ...base.numberPad, ...(b.numberPad || {}) },
+      }
+    : base;
 }
 
 function saveBiz() {
   const e = edit.value;
+  const slugErr = validateSlug(e.slug, businesses.value, e.id || null);
+  if (slugErr) return (error.value = slugErr);
   run(async () => {
-    const { prefixes, ...rest } = e; // prefixes are not editable here
-    await saveBusiness(editId.value, rest, currentUser().uid);
-    businesses.value = await loadBusinesses({ fresh: true });
+    const { id, createdAt, updatedAt, ...data } = e;
+    if (id) await saveBusiness(id, data);
+    else await createBusiness(data, businesses.value);
+    // Only one business owns the pre-phase-2 records.
+    if (data.ownsLegacyRecords) {
+      for (const other of list.value) if (other.id !== (id || data.slug) && other.ownsLegacyRecords) await saveBusiness(other.id, { ownsLegacyRecords: false });
+    }
+    edit.value = null;
+    await reloadBusinesses();
   }, `${e.name} saved.`);
+}
+
+function toggle(a, bizId, on) {
+  a.businesses = on ? [...new Set([...a.businesses, bizId])] : a.businesses.filter((x) => x !== bizId);
+}
+
+function saveAdmin(a) {
+  run(async () => {
+    await setDoc(doc(db, "admins", a.id), { allBusinesses: a.allBusinesses, businesses: a.allBusinesses ? [] : a.businesses, updatedAt: serverTimestamp(), updatedBy: currentUser().uid }, { merge: true });
+    await loadAdmins();
+  }, `${a.id}: access saved.`);
 }
 
 function addAdmin() {
@@ -232,21 +366,23 @@ function addAdmin() {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return (error.value = "Enter a valid email.");
   run(async () => {
     await setDoc(doc(db, "admins", email), {
+      allBusinesses: false,
+      businesses: [],
       addedAt: serverTimestamp(),
       addedAtISO: new Date().toISOString(),
       addedBy: currentUser().email,
       updatedBy: currentUser().uid,
     });
     newAdmin.value = "";
-    await load();
-  }, `${email} can now sign in.`);
+    await loadAdmins();
+  }, `${email} added. Tick the businesses they can open, then Save.`);
 }
 
 function removeAdmin(email) {
   if (!confirm(`Remove admin access for ${email}?`)) return;
   run(async () => {
     await deleteDoc(doc(db, "admins", email));
-    await load();
+    await loadAdmins();
   }, `${email} removed.`);
 }
 

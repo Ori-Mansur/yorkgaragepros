@@ -1,5 +1,5 @@
 /**
- * York Garage Pros - admin back-end functions.
+ * Admin back-end functions (shared by every business in the admin).
  *
  *  auditDocuments / auditPayments / auditDocPrivate
  *      Edit history: every create/update/delete of an invoice/quote/receipt,
@@ -57,6 +57,13 @@ async function writeAudit(event, collection) {
   if (action === "update" && Object.keys(changes).length === 0) return;
 
   const source = after || before || {};
+  // Business of the record (private sub-documents fall back to their parent),
+  // so per-business admins only see history for businesses they can access.
+  let bizId = source.bizId || null;
+  if (!bizId && event.params.docId && collection !== "documents") {
+    const parent = await getFirestore().collection("documents").doc(event.params.docId).get();
+    bizId = parent.exists ? parent.data().bizId || null : null;
+  }
   // Event id makes the log entry idempotent on retries.
   await getFirestore()
     .collection("auditLog")
@@ -67,6 +74,7 @@ async function writeAudit(event, collection) {
       docId: event.params.docId || event.params.paymentId,
       // The invoice/quote this entry belongs to (payments point at theirs), so
       // the document screen can show one combined history.
+      bizId,
       relatedDocId:
         collection === "payments"
           ? source.invoiceId || source.docId || null
@@ -93,21 +101,42 @@ exports.auditPayments = onDocumentWritten(auditOpts("payments/{paymentId}"), (e)
 );
 
 /** Same admin test as firestore.rules: owner account or admins/{email}. */
-async function assertAdmin(auth) {
+/**
+ * Same access model as firestore.rules: the owner can do everything; other
+ * admins (admins/{email}) only for the businesses listed on their record
+ * (or all businesses when allBusinesses is true).
+ */
+async function adminAccess(auth) {
   const email = auth?.token?.email;
   if (!auth || !email || auth.token.email_verified !== true) {
     throw new HttpsError("permission-denied", "Admins only.");
   }
-  if (email === OWNER_EMAIL) return email;
+  if (email === OWNER_EMAIL) return { email, owner: true, all: true, businesses: [] };
   const snap = await getFirestore().collection("admins").doc(email).get();
   if (!snap.exists) throw new HttpsError("permission-denied", "Admins only.");
-  return email;
+  const d = snap.data();
+  return { email, owner: false, all: d.allBusinesses === true, businesses: Array.isArray(d.businesses) ? d.businesses : [] };
+}
+
+async function assertOwner(auth) {
+  const a = await adminAccess(auth);
+  if (!a.owner) throw new HttpsError("permission-denied", "Owner only.");
+  return a.email;
+}
+
+async function assertBizAccess(auth, bizId) {
+  const a = await adminAccess(auth);
+  if (!bizId || !(a.owner || a.all || a.businesses.includes(bizId))) {
+    throw new HttpsError("permission-denied", "No access to this business.");
+  }
+  return a.email;
 }
 
 exports.revokePublicLinks = onCall(
   { region: REGION, timeoutSeconds: 300, maxInstances: 1 },
   async (request) => {
-    const email = await assertAdmin(request.auth);
+    // Covers every business's files: owner only.
+    const email = await assertOwner(request.auth);
     const dryRun = request.data?.dryRun !== false;
     const [files] = await getStorage().bucket().getFiles();
 
@@ -143,4 +172,4 @@ exports.revokePublicLinks = onCall(
 );
 
 // Starting price list (supplier costs stay server-side).
-exports.loadStarterPriceList = require("./pricingStarter.js").makeLoadStarterPriceList(assertAdmin);
+exports.loadStarterPriceList = require("./pricingStarter.js").makeLoadStarterPriceList(assertBizAccess);

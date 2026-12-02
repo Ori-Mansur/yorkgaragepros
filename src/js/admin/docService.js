@@ -14,8 +14,6 @@ import {
   doc,
   getDoc,
   getDocs,
-  limit,
-  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -23,7 +21,7 @@ import {
 } from "firebase/firestore";
 import { getBlob, ref as storageRef, uploadBytes } from "firebase/storage";
 import { db, storage } from "../firebase.js";
-import { currentUser } from "../adminAuth.js";
+import { currentUser, getAccess } from "../adminAuth.js";
 import { computeTotals, invoiceStatus, normalizeDoc, round2 } from "./money.js";
 
 // ---------------------------------------------------------------- helpers
@@ -42,8 +40,8 @@ function created(extra = {}) {
 export const counterId = (bizId, type) => `${bizId}_${type}`;
 
 /**
- * "INV" + 1012 -> "INV-1012" (York Garage Pros);
- * "" + 46 with pad 7 -> "0000046" (The Car Matcher, continuing Wix numbering).
+ * Number format comes from the business's numbering settings, e.g.
+ * prefix "INV" + 1012 -> "INV-1012"; no prefix + 46 with pad 7 -> "0000046".
  */
 export function formatNumber(prefix, n, pad = 0) {
   const digits = String(n).padStart(Number(pad) || 0, "0");
@@ -91,10 +89,17 @@ function legacyBillTo(raw) {
 
 // ---------------------------------------------------------------- numbering
 
-export async function loadCounters() {
-  const snap = await getDocs(collection(db, "counters"));
+const DOC_TYPES_ALL = ["INVOICE", "QUOTE", "RECEIPT", "CREDIT_NOTE"];
+const seesAll = () => {
+  const a = getAccess();
+  return a.owner || a.all;
+};
+
+/** The number sequences of one business (read by id: counters/{bizId}_{TYPE}). */
+export async function loadCounters(bizId) {
+  const snaps = await Promise.all(DOC_TYPES_ALL.map((t) => getDoc(doc(db, "counters", counterId(bizId, t)))));
   const out = {};
-  snap.forEach((d) => (out[d.id] = { id: d.id, ...d.data() }));
+  snaps.forEach((d) => d.exists() && (out[d.id] = { id: d.id, ...d.data() }));
   return out;
 }
 
@@ -115,6 +120,9 @@ export async function initCounter(bizId, type, prefix, next, pad = 0) {
  * a random number when it could not read the last one.
  */
 export async function scanExistingNumbers(prefixes) {
+  // Pre-phase-2 records (no business yet) are only readable by the owner /
+  // all-business admins; others have nothing to scan.
+  if (!seesAll()) return {};
   const snap = await getDocs(collection(db, "documents"));
   const found = {};
   for (const p of Object.values(prefixes)) if (p) found[p] = []; // no-prefix sequences are entered by hand
@@ -176,7 +184,7 @@ export async function createDocument(input) {
   // re-read inside it).
   let movePaymentIds = [];
   if (input.replacesDocId) {
-    movePaymentIds = (await paymentsFor(input.replacesDocId)).filter((p) => !p.voided).map((p) => p.id);
+    movePaymentIds = (await paymentsFor(input.replacesDocId, bizId)).filter((p) => !p.voided).map((p) => p.id);
   }
 
   const docRef = doc(collection(db, "documents"));
@@ -231,6 +239,15 @@ export async function createDocument(input) {
       balance: type === "INVOICE" || type === "RECEIPT" ? st.balance : 0,
       notes: input.notes || "",
       paymentMethod: type === "RECEIPT" ? input.paymentMethod || "Cash" : null,
+      // Vehicle details (businesses with the "vehicle fields" feature).
+      vehicle:
+        input.vehicle && Object.values(input.vehicle).some((v) => String(v || "").trim())
+          ? {
+              description: String(input.vehicle.description || "").trim(),
+              vin: String(input.vehicle.vin || "").trim().toUpperCase(),
+              odometer: String(input.vehicle.odometer || "").trim(),
+            }
+          : null,
       customerId: input.customerId || null,
       jobId: input.jobId || null,
       revisesDocId: input.revisesDocId || null,
@@ -245,11 +262,11 @@ export async function createDocument(input) {
 
     // ---- writes
     tx.set(docRef, data);
-    tx.set(doc(db, "documents", docRef.id, "private", "billTo"), stamp(billToData(input.billTo)));
+    tx.set(doc(db, "documents", docRef.id, "private", "billTo"), stamp({ ...billToData(input.billTo), bizId }));
     // Internal costing (supplier costs, lead + job costs, profit). Admin-only,
     // never printed; kept apart from the document like the bill-to details.
     if (input.costing && type !== "CREDIT_NOTE") {
-      tx.set(doc(db, "documents", docRef.id, "private", "costing"), stamp(cleanCosting(input.costing)));
+      tx.set(doc(db, "documents", docRef.id, "private", "costing"), stamp({ ...cleanCosting(input.costing), bizId }));
     }
     num.commit();
 
@@ -306,10 +323,11 @@ export async function createDocument(input) {
 
 // ---------------------------------------------------------------- payments
 
-export async function paymentsFor(docId) {
+export async function paymentsFor(docId, bizId) {
+  // Always filtered by business: the security rules only allow per-business reads.
   const [a, b] = await Promise.all([
-    getDocs(query(collection(db, "payments"), where("invoiceId", "==", docId))),
-    getDocs(query(collection(db, "payments"), where("docId", "==", docId))),
+    getDocs(query(collection(db, "payments"), where("bizId", "==", bizId), where("invoiceId", "==", docId))),
+    getDocs(query(collection(db, "payments"), where("bizId", "==", bizId), where("docId", "==", docId))),
   ]);
   const map = new Map();
   [...a.docs, ...b.docs].forEach((d) => map.set(d.id, { id: d.id, ...d.data() }));
@@ -436,8 +454,8 @@ export async function setQuoteStatus(docId, status) {
 }
 
 /** Accepted quote -> new invoice (same items), deposits carried over. */
-export async function convertQuoteToInvoice(quoteId, { issueDate, dueDate } = {}) {
-  const deposits = (await paymentsFor(quoteId)).filter((p) => !p.voided).map((p) => p.id);
+export async function convertQuoteToInvoice(quoteId, { issueDate, dueDate, bizId } = {}) {
+  const deposits = (await paymentsFor(quoteId, bizId)).filter((p) => !p.voided).map((p) => p.id);
   const invRef = doc(collection(db, "documents"));
   return runTransaction(db, async (tx) => {
     const qRef = doc(db, "documents", quoteId);
@@ -475,8 +493,8 @@ export async function convertQuoteToInvoice(quoteId, { issueDate, dueDate } = {}
         storagePath: null,
       })
     );
-    tx.set(doc(db, "documents", invRef.id, "private", "billTo"), stamp(billSnap.exists() ? billToData(billSnap.data()) : {}));
-    if (costSnap.exists()) tx.set(doc(db, "documents", invRef.id, "private", "costing"), stamp(cleanCosting(costSnap.data())));
+    tx.set(doc(db, "documents", invRef.id, "private", "billTo"), stamp({ ...(billSnap.exists() ? billToData(billSnap.data()) : {}), bizId: q.bizId }));
+    if (costSnap.exists()) tx.set(doc(db, "documents", invRef.id, "private", "costing"), stamp({ ...cleanCosting(costSnap.data()), bizId: q.bizId }));
     num.commit();
     tx.update(qRef, stamp({ status: "converted", convertedTo: invRef.id, convertedToNumber: num.number }));
     for (const s of live) tx.update(s.ref, stamp({ invoiceId: invRef.id }));
@@ -486,34 +504,62 @@ export async function convertQuoteToInvoice(quoteId, { issueDate, dueDate } = {}
 
 // ---------------------------------------------------------------- read
 
-export async function listDocuments(max = 500) {
+/**
+ * Documents of one business (newest first). Records from before phase 2 have
+ * no business yet; they are shown under the business marked "owns old records"
+ * in Settings (owner / all-business admins only) until the data cleanup.
+ */
+export async function listDocuments(business) {
+  const bizId = business.id;
+  const all = seesAll();
+  const withLegacy = all && business.ownsLegacyRecords === true;
   const [docsSnap, privSnap] = await Promise.all([
-    getDocs(query(collection(db, "documents"), orderBy("createdAt", "desc"), limit(max))),
-    getDocs(collectionGroup(db, "private")),
+    withLegacy ? getDocs(collection(db, "documents")) : getDocs(query(collection(db, "documents"), where("bizId", "==", bizId))),
+    getDocs(query(collectionGroup(db, "private"), where("bizId", "==", bizId))),
   ]);
   const bills = {};
   privSnap.forEach((d) => {
     if (d.id === "billTo" && d.ref.parent.parent) bills[d.ref.parent.parent.id] = d.data();
   });
-  return docsSnap.docs.map((d) => {
-    const raw = d.data();
-    const n = normalizeDoc(raw);
-    return { id: d.id, ...n, billTo: n.legacy ? legacyBillTo(raw) : bills[d.id] || {} };
-  });
+  const rows = docsSnap.docs
+    .filter((d) => d.data().bizId === bizId || (withLegacy && !d.data().bizId))
+    .map((d) => {
+      const raw = d.data();
+      const n = normalizeDoc(raw, bizId);
+      return { id: d.id, ...n, billTo: n.legacy ? legacyBillTo(raw) : bills[d.id] || null };
+    });
+  // Customer details saved before they carried a bizId: read them one by one.
+  await Promise.all(
+    rows
+      .filter((r) => r.billTo === null)
+      .map(async (r) => {
+        const s = await getDoc(doc(db, "documents", r.id, "private", "billTo")).catch(() => null);
+        r.billTo = s?.exists() ? s.data() : {};
+      })
+  );
+  const t = (r) => (r.createdAt?.toMillis ? r.createdAt.toMillis() : 0);
+  return rows.sort((a, b) => t(b) - t(a));
 }
 
-export async function getDocumentFull(id) {
+/**
+ * One document with everything around it. legacyBizId: the business that
+ * owns pre-phase-2 records (from Settings), used when the record has none.
+ */
+export async function getDocumentFull(id, { legacyBizId } = {}) {
   const snap = await getDoc(doc(db, "documents", id));
   if (!snap.exists()) return null;
   const raw = snap.data();
-  const d = { id, ...normalizeDoc(raw) };
+  const d = { id, ...normalizeDoc(raw, legacyBizId) };
+  // Per-business admins must filter every query by business (security rules).
+  const scoped = (q, ...filters) =>
+    query(collection(db, q), ...filters, ...(seesAll() || d.legacy ? [] : [where("bizId", "==", d.bizId)]));
   const [billSnap, costSnap, payments, audit, sends, credits] = await Promise.all([
     d.legacy ? null : getDoc(doc(db, "documents", id, "private", "billTo")),
     d.legacy ? null : getDoc(doc(db, "documents", id, "private", "costing")),
-    paymentsFor(id),
-    getDocs(query(collection(db, "auditLog"), where("relatedDocId", "==", id))),
-    getDocs(query(collection(db, "sendLog"), where("docId", "==", id))),
-    getDocs(query(collection(db, "documents"), where("revisesDocId", "==", id))),
+    d.legacy ? [] : paymentsFor(id, d.bizId),
+    getDocs(scoped("auditLog", where("relatedDocId", "==", id))),
+    getDocs(scoped("sendLog", where("docId", "==", id))),
+    d.legacy ? { docs: [] } : getDocs(query(collection(db, "documents"), where("bizId", "==", d.bizId), where("revisesDocId", "==", id))),
   ]);
   d.billTo = d.legacy ? legacyBillTo(raw) : billSnap?.exists() ? billSnap.data() : {};
   d.costing = costSnap?.exists() ? costSnap.data() : null;
@@ -548,11 +594,11 @@ function cleanCosting(c) {
 }
 
 /** Update the lead source/cost etc. after issue (e.g. the real HomeStars charge). */
-export async function saveCosting(docId, costing) {
+export async function saveCosting(docId, costing, bizId) {
   await runTransaction(db, async (tx) => {
     const ref = doc(db, "documents", docId, "private", "costing");
     await tx.get(ref);
-    tx.set(ref, stamp(cleanCosting(costing)));
+    tx.set(ref, stamp({ ...cleanCosting(costing), bizId }));
   });
 }
 

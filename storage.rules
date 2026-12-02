@@ -1,12 +1,10 @@
 rules_version = '2';
 
-// York Garage Pros - Cloud Storage security rules.
+// Cloud Storage security rules for the admin (all businesses).
 //
-// Default: deny everything. Admin files (invoice PDFs, expense receipts,
-// exports) are readable/writable by signed-in admins only.
-//
-// Admin = the owner account, or an email listed in Firestore admins/{email}
-// (same list as firestore.rules).
+// Default: deny everything. Same access model as firestore.rules: the owner
+// sees everything; other admins (Firestore admins/{email}) only the
+// businesses listed on their record, or all with "allBusinesses": true.
 service firebase.storage {
   match /b/{bucket}/o {
 
@@ -14,10 +12,29 @@ service firebase.storage {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
-      return (signedIn() && request.auth.token.email == 'orimansur@gmail.com')
-        || (signedIn()
-            && firestore.exists(/databases/(default)/documents/admins/$(request.auth.token.email)));
+    function isOwner() {
+      return signedIn() && request.auth.token.email == 'orimansur@gmail.com';
+    }
+
+    function adminPath() {
+      return /databases/(default)/documents/admins/$(request.auth.token.email);
+    }
+
+    function seesAll() {
+      return isOwner()
+        || (signedIn() && firestore.exists(adminPath())
+            && firestore.get(adminPath()).data.get('allBusinesses', false) == true);
+    }
+
+    function canBiz(bizId) {
+      return seesAll()
+        || (signedIn() && firestore.exists(adminPath())
+            && bizId in firestore.get(adminPath()).data.get('businesses', []));
+    }
+
+    // Document PDFs (and later receipts) per business: docs/{bizId}/...
+    match /docs/{bizId}/{rest=**} {
+      allow read, write: if canBiz(bizId);
     }
 
     // Customer photos from the website booking / quote forms: the public may
@@ -26,12 +43,12 @@ service firebase.storage {
       allow create: if request.resource.size < 5 * 1024 * 1024
         && (request.resource.contentType.matches('image/.*')
             || request.resource.contentType == 'application/pdf');
-      allow read, update, delete: if isAdmin();
     }
 
-    // Everything else (documents/, docs/, receipts/, exports/ ...): admins only.
+    // Everything else (old documents/ PDFs, booking photos, exports ...):
+    // owner and all-business admins only.
     match /{allPaths=**} {
-      allow read, write: if isAdmin();
+      allow read, write: if seesAll();
     }
   }
 }

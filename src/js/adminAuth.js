@@ -2,9 +2,10 @@
 // Admin-only Firebase Auth (Google sign-in). Imported only by admin components,
 // so the public site never loads the Auth SDK.
 //
-// Who is an admin is decided by the Firestore/Storage security rules (owner
-// account + anyone listed in admins/{uid}). This module only mirrors that check
-// for the UI; the rules are what actually protect the data.
+// Who is an admin, and for which businesses, is decided by the Firestore /
+// Storage security rules (owner account + admins/{email} records listing
+// their businesses). This module only mirrors that for the UI; the rules and
+// Functions are what actually protect the data.
 import { ref, readonly } from "vue";
 import {
   getAuth,
@@ -24,16 +25,30 @@ const auth = app ? getAuth(app) : null;
 const state = ref("loading");
 const user = ref(null);
 const error = ref("");
+// { owner, all, businesses: [bizId] } - which businesses this person can open.
+const access = ref({ owner: false, all: false, businesses: [] });
 
-async function checkAdmin(u) {
-  if (u.email === OWNER_EMAIL && u.emailVerified) return true;
+async function loadAccess(u) {
+  if (u.email === OWNER_EMAIL && u.emailVerified) return { owner: true, all: true, businesses: [] };
   try {
     // Readable by the user themselves (see firestore.rules: admins/{email}).
     const snap = await getDoc(doc(db, "admins", u.email));
-    return snap.exists();
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return { owner: false, all: d.allBusinesses === true, businesses: Array.isArray(d.businesses) ? d.businesses : [] };
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Can the signed-in admin open this business? */
+export function canBiz(bizId) {
+  const a = access.value;
+  return !!bizId && (a.owner || a.all || a.businesses.includes(bizId));
+}
+
+export function getAccess() {
+  return access.value;
 }
 
 if (auth) {
@@ -43,7 +58,9 @@ if (auth) {
       state.value = "signedOut";
       return;
     }
-    state.value = (await checkAdmin(u)) ? "admin" : "notAdmin";
+    const a = await loadAccess(u);
+    if (a) access.value = a;
+    state.value = a ? "admin" : "notAdmin";
   });
 } else {
   state.value = "signedOut";
@@ -77,6 +94,8 @@ export function useAdminAuth() {
     state: readonly(state),
     user: readonly(user),
     error: readonly(error),
+    access: readonly(access),
+    canBiz,
     signIn,
     signOut,
   };

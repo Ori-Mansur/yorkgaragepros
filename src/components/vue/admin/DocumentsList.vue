@@ -7,9 +7,9 @@
           <span class="sub-brand">Invoices, quotes, receipts and credit notes</span>
         </div>
         <div class="adm-row">
-          <a class="adm-btn" :href="`/admin/documents/new/?type=QUOTE&biz=${filters.biz || 'ygp'}`">+ Quote</a>
-          <a class="adm-btn" :href="`/admin/documents/new/?type=INVOICE&biz=${filters.biz || 'ygp'}`">+ Invoice</a>
-          <a class="adm-btn primary" :href="`/admin/documents/new/?type=RECEIPT&biz=${filters.biz || 'ygp'}`">+ Receipt</a>
+          <a class="adm-btn" :href="link('documents/new/?type=QUOTE')">+ Quote</a>
+          <a class="adm-btn" :href="link('documents/new/?type=INVOICE')">+ Invoice</a>
+          <a class="adm-btn primary" :href="link('documents/new/?type=RECEIPT')">+ Receipt</a>
         </div>
       </header>
 
@@ -19,12 +19,6 @@
         <div class="grid-layout">
           <label class="input-wrapper"><span class="field-hint">Search
             </span><input v-model="filters.q" placeholder="Number, name, phone, email, address" />
-          </label>
-          <label class="input-wrapper"><span class="field-hint">Business
-            </span><select v-model="filters.biz">
-              <option value="">All businesses</option>
-              <option v-for="b in businessList" :key="b.id" :value="b.id">{{ b.name }}</option>
-            </select>
           </label>
           <label class="input-wrapper"><span class="field-hint">Type
             </span><select v-model="filters.type">
@@ -68,9 +62,6 @@
               <tr v-for="d in filtered" :key="d.id" class="click" @click="open(d.id)">
                 <td>
                   <strong>{{ d.number || "—" }}</strong>
-                  <div class="muted" v-if="!filters.biz && businessList.length > 1" style="font-size: 11px">
-                    {{ businesses[d.bizId]?.name }}
-                  </div>
                 </td>
                 <td>{{ typeLabel(d) }}</td>
                 <td>
@@ -97,11 +88,12 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { listDocuments } from "../../../js/admin/docService.js";
-import { loadBusinesses, sortedBusinesses } from "../../../js/admin/businesses.js";
+import { inject } from "vue";
 import { DOC_TYPES, STATUS_LABELS, money, round2 } from "../../../js/admin/money.js";
 
 const docs = ref([]);
-const businesses = ref({});
+// Current business (from the URL, resolved by AdminGate).
+const { business, link } = inject("admin");
 const loading = ref(true);
 const error = ref("");
 
@@ -113,21 +105,19 @@ const saved = (() => {
     return {};
   }
 })();
-const filters = reactive({ q: "", biz: saved.biz || "", type: saved.type || "", status: saved.status || "" });
+const filters = reactive({ q: "", type: saved.type || "", status: saved.status || "" });
 watch(filters, () => {
   try {
-    localStorage.setItem("adm-doc-filters", JSON.stringify({ biz: filters.biz, type: filters.type, status: filters.status }));
+    localStorage.setItem("adm-doc-filters", JSON.stringify({ type: filters.type, status: filters.status }));
   } catch {}
 });
 
-const businessList = computed(() => sortedBusinesses(businesses.value));
 
 const typeLabel = (d) => (d.type === "QUOTE" && d.quoteKind === "estimate" ? "Estimate" : DOC_TYPES[d.type] || d.type);
 
 const filtered = computed(() => {
   const q = filters.q.trim().toLowerCase();
   return docs.value.filter((d) => {
-    if (filters.biz && d.bizId !== filters.biz) return false;
     if (filters.type && d.type !== filters.type) return false;
     if (filters.status === "owing") {
       if (!(d.type === "INVOICE" && !["void", "unknown"].includes(d.status) && d.balance > 0.004)) return false;
@@ -148,13 +138,11 @@ const outstanding = computed(() =>
   )
 );
 
-const open = (id) => (window.location.href = `/admin/documents/${id}/`);
+const open = (id) => (window.location.href = link(`documents/${id}/`));
 
 onMounted(async () => {
   try {
-    const [b, list] = await Promise.all([loadBusinesses(), listDocuments()]);
-    businesses.value = b;
-    docs.value = list;
+    docs.value = await listDocuments(business.value);
   } catch (e) {
     error.value = e.message;
   } finally {

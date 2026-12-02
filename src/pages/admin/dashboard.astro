@@ -1,12 +1,11 @@
 ---
-// src/pages/admin/dashboard.astro - documents list.
-// Page shell only: sign-in is handled by AdminGate (Firebase Auth) inside the
-// Vue component; the data itself is protected by firestore.rules / storage.rules.
+// Admin page shell: picks the screen; AdminApp/AdminGate do sign-in, business and access.
 import "../../styles/global.css";
 import AdminLayout from "../../layouts/AdminLayout.astro";
-import DocumentsPage from "../../components/vue/admin/DocumentsPage.vue";
+import AdminApp from "../../components/vue/admin/AdminApp.vue";
+// Old URL, kept so bookmarks keep working.
 ---
 
-<AdminLayout title="Documents">
-    <DocumentsPage client:only="vue" />
+<AdminLayout title="Admin">
+    <AdminApp client:only="vue" screen="redirect" redirect="documents" />
 </AdminLayout>

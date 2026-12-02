@@ -108,6 +108,7 @@ function infoBlock(pdf, rows, y) {
     pdf.text(text, x, yy);
     yy += 14;
   }
+  return yy;
 }
 
 function voidStamp(pdf) {
@@ -168,13 +169,16 @@ export async function buildDocumentPdf({ business, d, payments = [], creditNotes
   if (d.convertedFromNumber) info.push([`From quote ${d.convertedFromNumber}`]);
   if (d.replacesNumber) info.push([`Replaces ${d.replacesNumber}`]);
   if (d.revisesNumber) info.push([`Credit for invoice ${d.revisesNumber}`]);
+  if (d.vehicle?.description) info.push([`Vehicle: ${d.vehicle.description}`]);
+  if (d.vehicle?.vin) info.push([`VIN: ${d.vehicle.vin}`]);
+  if (d.vehicle?.odometer) info.push([`Odometer: ${d.vehicle.odometer} km`]);
   if (d.type === "RECEIPT") info.push([`PAID VIA: ${methodLabel(d.paymentMethod).toUpperCase()}`, "good"]);
   if (d.status === "void") info.push(["VOID", "bad"]);
-  infoBlock(pdf, info, 160);
+  const infoEnd = infoBlock(pdf, info, 160);
 
   const anyExempt = (d.items || []).some((i) => i.taxable === false);
   autoTable(pdf, {
-    startY: 260,
+    startY: Math.max(260, infoEnd + 10),
     head: [["DESCRIPTION", "QTY", "PRICE", "TOTAL"]],
     body: (d.items || []).map((i) => [
       `${i.desc}${i.taxable === false ? " *" : ""}`,

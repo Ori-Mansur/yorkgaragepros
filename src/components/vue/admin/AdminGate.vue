@@ -5,8 +5,8 @@
     </div>
 
     <div v-else-if="state === 'signedOut'" class="gate-card">
-      <h2>York Garage Pros</h2>
-      <p class="muted">Admin sign-in</p>
+      <h2>Admin</h2>
+      <p class="muted">Sign in to continue</p>
       <button class="gate-btn" @click="signIn">Sign in with Google</button>
       <p v-if="error" class="gate-error">{{ error }}</p>
     </div>
@@ -17,30 +17,103 @@
       <button class="gate-btn" @click="signOut">Sign out</button>
     </div>
 
+    <div v-else-if="!ready" class="gate-card">
+      <p class="muted">{{ loadError || "Loading…" }}</p>
+    </div>
+
     <template v-else>
-      <nav class="admin-bar">
-        <span class="admin-brand">YGP Admin</span>
-        <a href="/admin/dashboard/">Documents</a>
-        <a href="/admin/documents/new/">+ New</a>
-        <a href="/admin/presets/">Presets</a>
-        <a href="/admin/pricing/">Pricing</a>
-        <a href="/admin/settings/">Settings</a>
+      <!-- Current business always visible: name + accent colour -->
+      <nav class="admin-bar" :style="{ borderBottom: `3px solid ${accent}` }">
+        <span class="admin-brand" :style="{ color: accent }">{{ business ? business.name : globalTitle }}</span>
+        <select v-if="switchable.length" class="biz-switch" :value="business ? slugOf(business) : ''" @change="switchTo($event.target.value)">
+          <option v-if="!business" value="" disabled>Switch business…</option>
+          <option v-for="b in switchable" :key="b.id" :value="slugOf(b)">{{ b.name }}</option>
+        </select>
+        <template v-if="business && allowed">
+          <a :href="link('documents/')">Documents</a>
+          <a :href="link('documents/new/')">+ New</a>
+          <a :href="link('presets/')">Presets</a>
+          <a :href="link('pricing/')">Pricing</a>
+          <a :href="link('numbering/')">Numbering</a>
+        </template>
         <span class="spacer"></span>
+        <a v-if="access.owner" href="/admin/overview/">Overview</a>
+        <a v-if="access.owner" href="/admin/settings/">Settings</a>
         <span class="admin-user">{{ user?.email }}</span>
         <button class="link-btn" @click="signOut">Sign out</button>
       </nav>
-      <slot />
+
+      <!-- Not allowed: stay signed in, explain, offer the businesses they can open -->
+      <div v-if="!allowed" class="gate-card">
+        <h2>No access</h2>
+        <p class="muted" v-if="ownerOnly">This page is for the owner only.</p>
+        <p class="muted" v-else>{{ user?.email }} cannot open “{{ biz }}”.</p>
+        <p v-if="switchable.length" class="muted">Open: <a v-for="b in switchable" :key="b.id" :href="`/admin/${slugOf(b)}/documents/`" style="margin-right: 10px; color: #f59e0b">{{ b.name }}</a></p>
+      </div>
+      <template v-else>
+        <p v-if="business && business.active === false" class="adm-msg" style="margin: 12px 16px 0">{{ business.name }} is inactive (hidden from the switcher).</p>
+        <slot />
+      </template>
     </template>
   </div>
 </template>
 
 <script setup>
-// Wrap every admin screen in this component. The slot (the screen itself) is
-// only created after an admin has signed in, so screens never query Firestore
-// while signed out.
+// Wraps every admin screen. The screen (slot) is only created after an admin
+// has signed in and is allowed on this page, so screens never query Firestore
+// without access. The current business comes from the URL (/admin/{slug}/...)
+// and is resolved from business records, never from code; screens receive it
+// with inject("admin").
+import { computed, provide, ref, watch } from "vue";
 import { useAdminAuth } from "../../../js/adminAuth.js";
+import { businessBySlug, loadBusinesses, rememberBusiness, slugOf, sortedBusinesses } from "../../../js/admin/businesses.js";
 
-const { state, user, error, signIn, signOut } = useAdminAuth();
+const props = defineProps({
+  biz: { type: String, default: "" }, // business slug from the URL (business pages)
+  ownerOnly: { type: Boolean, default: false }, // global owner pages (settings, overview)
+  globalTitle: { type: String, default: "Admin" },
+});
+
+const { state, user, error, access, canBiz, signIn, signOut } = useAdminAuth();
+
+const businesses = ref({});
+const ready = ref(false);
+const loadError = ref("");
+
+watch(
+  state,
+  async (s) => {
+    if (s !== "admin") return;
+    try {
+      businesses.value = await loadBusinesses({ fresh: true });
+      ready.value = true;
+    } catch (e) {
+      loadError.value = e.message;
+    }
+  },
+  { immediate: true }
+);
+
+const business = computed(() => (props.biz ? businessBySlug(businesses.value, props.biz) : null));
+const allowed = computed(() => {
+  if (props.ownerOnly) return access.value.owner;
+  if (props.biz) return !!business.value && canBiz(business.value.id);
+  return true;
+});
+const switchable = computed(() => sortedBusinesses(businesses.value).filter((b) => b.active !== false && canBiz(b.id)));
+const accent = computed(() => business.value?.colorPrimary || "#f59e0b");
+
+watch([business, allowed], ([b, ok]) => ok && b && rememberBusiness(slugOf(b)), { immediate: true });
+
+const link = (path) => `/admin/${slugOf(business.value)}/${path}`;
+
+/** Same section in the other business (documents list if it was a single document). */
+function switchTo(slug) {
+  const m = window.location.pathname.match(/^\/admin\/[^/]+\/(presets|pricing|numbering|documents\/new)\/?/);
+  window.location.href = business.value && m ? `/admin/${slug}/${m[1]}/` : `/admin/${slug}/documents/`;
+}
+
+provide("admin", { business, businesses, access, link });
 </script>
 
 <style scoped>
@@ -103,6 +176,15 @@ const { state, user, error, signIn, signOut } = useAdminAuth();
 }
 .admin-user {
   color: #94a3b8;
+}
+.biz-switch {
+  width: auto;
+  padding: 4px 8px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  font-size: 13px;
 }
 .link-btn {
   background: none;

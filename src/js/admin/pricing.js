@@ -16,7 +16,6 @@ export const LEAD_SOURCES = ["Google", "HomeStars", "Referral", "Website", "Flye
 
 // Neutral settings used until a business saves its own (no costs or margins here).
 export const EMPTY_PRICING = {
-  profile: "", // "doors" (York Garage Pros) or "auto" (The Car Matcher)
   supplier: "",
   doorMarkup: 0,
   roundTo: 50,
@@ -50,7 +49,6 @@ export async function loadPricing(bizId) {
     oil: { ...start.oil, ...(saved.oil || {}) },
     saved: snap.exists(),
   };
-  if (!out.profile) out.profile = bizId === "ygp" ? "doors" : "auto";
   return out;
 }
 
@@ -88,7 +86,7 @@ export function optionPriceFromCost(newCost, preset) {
   return round2(Number(newCost) + (Number(preset.price) - Number(preset.cost)));
 }
 
-/** Parts (The Car Matcher): cost + default parts markup (% or $), rounded up. */
+/** Parts: cost + default parts markup (% or $), rounded up. */
 export function partPriceFromCost(cost, pricing) {
   const m = pricing?.partsMarkup;
   if (cost == null || cost === "" || !(Number(cost) >= 0) || m?.value == null || m.value === "") return null;
@@ -99,11 +97,13 @@ export function partPriceFromCost(cost, pricing) {
 /** Suggested new selling price for a preset after a cost change (null = no rule). */
 export function suggestedPrice(preset, newCost, pricing) {
   if (preset.kind === "door") return doorPriceFromCost(newCost, pricing);
-  if (pricing?.profile === "auto" && preset.category === "parts") return partPriceFromCost(newCost, pricing);
+  if (preset.category === "parts" && pricing?.partsMarkup?.value != null && pricing.partsMarkup.value !== "") {
+    return partPriceFromCost(newCost, pricing);
+  }
   return optionPriceFromCost(newCost, preset);
 }
 
-// ------------------------------------------------------------ The Car Matcher
+// ------------------------------------------------------------ parts, labour, oil changes (features)
 
 /** Oil change price = oil cost + filter cost + markup, rounded up. Null until both are set. */
 export function oilChangePrice(pricing, { oilCost, filterCost } = {}) {

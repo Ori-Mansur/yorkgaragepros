@@ -1,0 +1,6 @@
+---
+// /admin/{biz}/ -> that business's documents.
+const { biz } = Astro.params;
+if (!biz || !/^[a-z0-9][a-z0-9-]{1,30}$/.test(biz)) return Astro.redirect("/admin/", 302);
+return Astro.redirect(`/admin/${biz}/documents/`, 302);
+---

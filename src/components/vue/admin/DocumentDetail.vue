@@ -1,7 +1,7 @@
 <template>
   <div class="invoice-container">
     <div class="invoice-generator wide">
-      <p><a href="/admin/dashboard/" class="muted">← All documents</a></p>
+      <p><a :href="link('documents/')" class="muted">← All {{ business?.name }} documents</a></p>
       <p v-if="error" class="adm-msg bad">{{ error }}</p>
       <p v-if="notice" class="adm-msg good">{{ notice }}</p>
       <p v-if="loading" class="muted">Loading…</p>
@@ -26,7 +26,7 @@
         <!-- links between documents -->
         <p v-if="links.length" class="adm-msg">
           <span v-for="(l, i) in links" :key="i"
-            >{{ i ? " · " : "" }}{{ l.label }} <a :href="`/admin/documents/${l.id}/`" style="color: inherit"><strong>{{ l.number }}</strong></a></span
+            >{{ i ? " · " : "" }}{{ l.label }} <a :href="link(`documents/${l.id}/`)" style="color: inherit"><strong>{{ l.number }}</strong></a></span
           >
         </p>
         <p v-if="d.status === 'void' && d.voidReason" class="adm-msg bad">Void: {{ d.voidReason }}</p>
@@ -97,7 +97,7 @@
               <span class="total-amount">{{ money(profit.profit) }}</span>
             </div>
           </div>
-          <p v-if="profit.belowFloor" class="adm-msg bad" style="margin-top: 12px">
+          <p v-if="business?.features?.perDoorProfitWarning && profit.belowFloor" class="adm-msg bad" style="margin-top: 12px">
             Profit is {{ money(profit.perDoor) }} per door, below the {{ money(profit.floor) }} minimum.
           </p>
           <p v-if="profit.missingCost.length" class="muted" style="font-size: 12px">No cost entered for: {{ profit.missingCost.join(", ") }}.</p>
@@ -118,8 +118,8 @@
               <button class="adm-btn" @click="quoteStatus('declined')" :disabled="busy">Mark declined</button>
             </template>
             <template v-if="d.type === 'INVOICE'">
-              <a class="adm-btn" :href="`/admin/documents/new/?creditFor=${d.id}`">Credit note</a>
-              <a class="adm-btn" :href="`/admin/documents/new/?replaces=${d.id}`">Revise (new number)</a>
+              <a class="adm-btn" :href="link(`documents/new/?creditFor=${d.id}`)">Credit note</a>
+              <a class="adm-btn" :href="link(`documents/new/?replaces=${d.id}`)">Revise (new number)</a>
             </template>
             <button class="adm-btn danger" @click="openVoid(null)">Void {{ title.toLowerCase() }}</button>
           </div>
@@ -183,7 +183,7 @@
         <section class="section-group">
           <label class="section-label">Credit notes</label>
           <div v-for="c in d.creditNotes" :key="c.id">
-            <a :href="`/admin/documents/${c.id}/`" style="color: #fcd34d">{{ c.number }}</a>
+            <a :href="link(`documents/${c.id}/`)" style="color: #fcd34d">{{ c.number }}</a>
             {{ c.issueDate }} · {{ money(c.total) }}
             <span class="badge" :class="c.status">{{ STATUS_LABELS[c.status] }}</span>
           </div>
@@ -309,7 +309,7 @@ import {
   voidDocument,
   voidPayment,
 } from "../../../js/admin/docService.js";
-import { loadBusinesses } from "../../../js/admin/businesses.js";
+import { inject } from "vue";
 import { LEAD_SOURCES, computeProfit, loadPricing } from "../../../js/admin/pricing.js";
 import { buildDocumentPdf, buildPaymentReceiptPdf, pdfBlob } from "../../../js/admin/pdf.js";
 import { defaultEmail, deliveryState, sendPdfEmail } from "../../../js/admin/mail.js";
@@ -326,7 +326,8 @@ import {
 const props = defineProps({ id: { type: String, required: true } });
 
 const d = ref(null);
-const businesses = ref({});
+// Current business (from the URL, resolved by AdminGate).
+const { business, link } = inject("admin");
 const loading = ref(true);
 const busy = ref(false);
 const error = ref("");
@@ -344,7 +345,6 @@ const profit = computed(() => {
   return computeProfit({ lines, discount: x?.discount || 0, leadCost: cost.value.leadCost, jobCosts: cost.value.jobCosts, floor: floor.value });
 });
 
-const business = computed(() => (d.value ? { id: d.value.bizId, ...businesses.value[d.value.bizId] } : null));
 const title = computed(() => {
   if (!d.value) return "";
   if (d.value.type === "QUOTE") return d.value.quoteKind === "estimate" ? "Estimate" : "Quote";
@@ -378,9 +378,10 @@ const short = (v) => {
 async function load() {
   error.value = "";
   try {
-    const [b, full] = await Promise.all([loadBusinesses(), getDocumentFull(props.id)]);
-    businesses.value = b;
+    const full = await getDocumentFull(props.id, { legacyBizId: business.value.ownsLegacyRecords ? business.value.id : null });
     if (!full) throw new Error("Document not found.");
+    // A document only opens under its own business.
+    if (full.bizId !== business.value.id) throw new Error(`This document does not belong to ${business.value.name}.`);
     d.value = full;
     const pricing = await loadPricing(full.bizId).catch(() => null);
     floor.value = full.costing?.profitFloorPerDoor ?? pricing?.profitFloorPerDoor ?? 0;
@@ -453,6 +454,7 @@ function openPayment() {
 }
 async function savePayment() {
   if (overpayBy.value > SMALL_OVERPAYMENT && !confirm(`Record an overpayment of ${money(overpayBy.value)}?`)) return;
+  if (!confirm(`Record ${money(payDlg.value.amount)} and issue a receipt as ${business.value.name}?`)) return;
   let created = null;
   const ok = await run(async () => {
     created = await recordPayment(d.value.id, payDlg.value);
@@ -497,6 +499,7 @@ function openEmail(payment) {
 }
 async function sendEmail() {
   const m = mailDlg.value;
+  if (!confirm(`Sending as ${business.value.name} to ${m.to}. Send now?`)) return;
   const ok = await run(async () => {
     const p = m.payment;
     const pdf = p ? await paymentPdf(p) : await docPdf();
@@ -532,12 +535,16 @@ async function saveCost() {
   const x = d.value;
   await run(
     () =>
-      saveCosting(x.id, {
-        ...cost.value,
-        lines: x.costing?.lines || x.items.map(() => ({ cost: null, kind: "", size: "" })),
-        profitFloorPerDoor: floor.value,
-        summary: profit.value,
-      }),
+      saveCosting(
+        x.id,
+        {
+          ...cost.value,
+          lines: x.costing?.lines || x.items.map(() => ({ cost: null, kind: "", size: "" })),
+          profitFloorPerDoor: floor.value,
+          summary: profit.value,
+        },
+        x.bizId
+      ),
     "Lead and job costs saved."
   );
   await load();
@@ -560,11 +567,11 @@ async function quoteStatus(s) {
   if (await run(() => setQuoteStatus(d.value.id, s), `Quote marked ${s}.`)) await load();
 }
 async function convert() {
-  if (!confirm(`Create an invoice from ${d.value.number}? Deposits move to the new invoice.`)) return;
+  if (!confirm(`Issue an invoice as ${business.value.name} from ${d.value.number}? Deposits move to the new invoice.`)) return;
   let res = null;
   const ok = await run(async () => {
-    res = await convertQuoteToInvoice(d.value.id, { issueDate: todayISO() });
+    res = await convertQuoteToInvoice(d.value.id, { issueDate: todayISO(), bizId: d.value.bizId });
   });
-  if (ok) window.location.href = `/admin/documents/${res.id}/`;
+  if (ok) window.location.href = link(`documents/${res.id}/`);
 }
 </script>

@@ -1,13 +1,13 @@
 ---
-// One invoice / quote / receipt / credit note with its payments and history.
+// Admin page shell: picks the screen; AdminApp/AdminGate do sign-in, business and access.
 import "../../../styles/global.css";
 import AdminLayout from "../../../layouts/AdminLayout.astro";
-import DocumentPage from "../../../components/vue/admin/DocumentPage.vue";
-
+import AdminApp from "../../../components/vue/admin/AdminApp.vue";
+// Old URL, kept so bookmarks keep working.
 const { id } = Astro.params;
-if (!id || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return Astro.redirect("/admin/dashboard/", 302);
+if (!id || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return Astro.redirect("/admin/", 302);
 ---
 
-<AdminLayout title="Document">
-    <DocumentPage client:only="vue" id={id} />
+<AdminLayout title="Admin">
+    <AdminApp client:only="vue" screen="redirect" redirect="document" id={id} />
 </AdminLayout>

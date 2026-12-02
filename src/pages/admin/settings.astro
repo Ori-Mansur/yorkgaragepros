@@ -1,10 +1,11 @@
 ---
-// Businesses, numbering, admins, old public links.
+// Admin page shell: picks the screen; AdminApp/AdminGate do sign-in, business and access.
 import "../../styles/global.css";
 import AdminLayout from "../../layouts/AdminLayout.astro";
-import SettingsScreen from "../../components/vue/admin/SettingsScreen.vue";
+import AdminApp from "../../components/vue/admin/AdminApp.vue";
+
 ---
 
 <AdminLayout title="Settings">
-    <SettingsScreen client:only="vue" />
+    <AdminApp client:only="vue" screen="settings" />
 </AdminLayout>

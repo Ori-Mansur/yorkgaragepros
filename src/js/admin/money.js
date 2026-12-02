@@ -101,10 +101,11 @@ export const STATUS_LABELS = {
  * payments), so their totals are recalculated assuming 13% HST and marked
  * totalsEstimated; their payment status is unknown until the data cleanup.
  */
-export function normalizeDoc(raw) {
+export function normalizeDoc(raw, legacyBizId = null) {
   if (!raw) return null;
   const legacy = !raw.bizId;
-  const out = { ...raw, legacy, bizId: raw.bizId || "ygp", discount: round2(raw.discountValue ?? 0) };
+  // Old records have no business yet: shown under the business set as their owner in Settings.
+  const out = { ...raw, legacy, bizId: raw.bizId || legacyBizId, discount: round2(raw.discountValue ?? 0) };
   if (!legacy) return out;
 
   const savedTotal = raw.grandTotal ?? raw.total;

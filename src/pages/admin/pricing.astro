@@ -1,10 +1,11 @@
 ---
-// Supplier costs, pricing rules, internal job costs and lead costs (admin only).
+// Admin page shell: picks the screen; AdminApp/AdminGate do sign-in, business and access.
 import "../../styles/global.css";
 import AdminLayout from "../../layouts/AdminLayout.astro";
-import PricingScreen from "../../components/vue/admin/PricingScreen.vue";
+import AdminApp from "../../components/vue/admin/AdminApp.vue";
+// Old URL, kept so bookmarks keep working.
 ---
 
-<AdminLayout title="Pricing">
-    <PricingScreen client:only="vue" />
+<AdminLayout title="Admin">
+    <AdminApp client:only="vue" screen="redirect" redirect="pricing" />
 </AdminLayout>
