@@ -15,7 +15,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (PRIVATE_PREFIXES.some((p) => path === p || path.startsWith(p))) {
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     response.headers.set("Cache-Control", "private, no-store");
-    response.headers.set("Referrer-Policy", "no-referrer");
+    // Origin only, never the path (keeps /d/<token> private). Must NOT be
+    // "no-referrer": the Firebase API key is referrer-restricted, so requests
+    // with an empty referrer are rejected (breaks sign-in and Firestore).
+    response.headers.set("Referrer-Policy", "strict-origin");
   }
   return response;
 });
