@@ -67,6 +67,44 @@
           </section>
         </div>
 
+        <!-- internal profit (admin only, never on the PDF or customer link) -->
+        <section class="section-group" v-if="!d.legacy && (d.type === 'QUOTE' || d.type === 'INVOICE' || d.type === 'RECEIPT')">
+          <label class="section-label">Lead &amp; profit (internal)</label>
+          <div class="grid-layout">
+            <div class="input-wrapper">
+              <span class="field-hint">LEAD SOURCE</span>
+              <select v-model="cost.leadSource">
+                <option value="">Not set</option>
+                <option v-for="l in LEAD_SOURCES" :key="l" :value="l">{{ l }}</option>
+              </select>
+            </div>
+            <div class="input-wrapper">
+              <span class="field-hint">ACTUAL LEAD COST</span>
+              <input v-model.number="cost.leadCost" type="number" step="0.01" min="0" />
+            </div>
+            <div class="input-wrapper" v-for="(j, i) in cost.jobCosts" :key="i">
+              <span class="field-hint">{{ j.label.toUpperCase() }} ({{ j.per === "door" ? "PER DOOR" : "PER JOB" }})</span>
+              <input v-model.number="j.amount" type="number" step="0.01" min="0" />
+            </div>
+          </div>
+          <div class="summary-card" style="margin-top: 12px">
+            <div class="summary-row"><span>Revenue before HST (after discount)</span><span>{{ money(profit.revenue) }}</span></div>
+            <div class="summary-row"><span>Supplier cost</span><span>-{{ money(profit.goodsCost) }}</span></div>
+            <div class="summary-row"><span>Job costs</span><span>-{{ money(profit.jobCostTotal) }}</span></div>
+            <div class="summary-row"><span>Lead cost</span><span>-{{ money(profit.leadCost) }}</span></div>
+            <div class="summary-row total-row">
+              <span>Profit{{ profit.doors ? ` (${money(profit.perDoor)} per door)` : "" }}</span>
+              <span class="total-amount">{{ money(profit.profit) }}</span>
+            </div>
+          </div>
+          <p v-if="profit.belowFloor" class="adm-msg bad" style="margin-top: 12px">
+            Profit is {{ money(profit.perDoor) }} per door, below the {{ money(profit.floor) }} minimum.
+          </p>
+          <p v-if="profit.missingCost.length" class="muted" style="font-size: 12px">No cost entered for: {{ profit.missingCost.join(", ") }}.</p>
+          <p v-if="!d.costing" class="muted" style="font-size: 12px">No costing was saved with this document; supplier costs count as $0.</p>
+          <button class="adm-btn" style="margin-top: 8px" :disabled="busy" @click="saveCost">Save lead &amp; job costs</button>
+        </section>
+
         <!-- actions -->
         <section class="section-group">
           <label class="section-label">Actions</label>
@@ -265,12 +303,14 @@ import {
   getDocumentFull,
   openStoredPdf,
   recordPayment,
+  saveCosting,
   setQuoteStatus,
   storePdf,
   voidDocument,
   voidPayment,
 } from "../../../js/admin/docService.js";
 import { loadBusinesses } from "../../../js/admin/businesses.js";
+import { LEAD_SOURCES, computeProfit, loadPricing } from "../../../js/admin/pricing.js";
 import { buildDocumentPdf, buildPaymentReceiptPdf, pdfBlob } from "../../../js/admin/pdf.js";
 import { defaultEmail, deliveryState, sendPdfEmail } from "../../../js/admin/mail.js";
 import {
@@ -296,6 +336,13 @@ const payDlg = ref(null);
 const mailDlg = ref(null);
 const voidDlg = ref(null);
 const delivery = ref({});
+const cost = ref({ leadSource: "", leadCost: 0, jobCosts: [] });
+const floor = ref(0);
+const profit = computed(() => {
+  const x = d.value;
+  const lines = (x?.items || []).map((i, n) => ({ ...i, ...(x.costing?.lines?.[n] || {}) }));
+  return computeProfit({ lines, discount: x?.discount || 0, leadCost: cost.value.leadCost, jobCosts: cost.value.jobCosts, floor: floor.value });
+});
 
 const business = computed(() => (d.value ? { id: d.value.bizId, ...businesses.value[d.value.bizId] } : null));
 const title = computed(() => {
@@ -335,6 +382,13 @@ async function load() {
     businesses.value = b;
     if (!full) throw new Error("Document not found.");
     d.value = full;
+    const pricing = await loadPricing(full.bizId).catch(() => null);
+    floor.value = full.costing?.profitFloorPerDoor ?? pricing?.profitFloorPerDoor ?? 0;
+    cost.value = {
+      leadSource: full.costing?.leadSource || "",
+      leadCost: full.costing?.leadCost ?? 0,
+      jobCosts: (full.costing?.jobCosts || pricing?.jobCosts || []).map((j) => ({ ...j })),
+    };
     for (const s of full.sends) deliveryState(s.mailId).then((st) => (delivery.value = { ...delivery.value, [s.mailId]: st }));
   } catch (e) {
     error.value = e.message;
@@ -471,6 +525,22 @@ async function sendEmail() {
     await load();
     setTimeout(load, 8000);
   }
+}
+
+// ---- internal costing
+async function saveCost() {
+  const x = d.value;
+  await run(
+    () =>
+      saveCosting(x.id, {
+        ...cost.value,
+        lines: x.costing?.lines || x.items.map(() => ({ cost: null, kind: "", size: "" })),
+        profitFloorPerDoor: floor.value,
+        summary: profit.value,
+      }),
+    "Lead and job costs saved."
+  );
+  await load();
 }
 
 // ---- void / quote / convert

@@ -1,0 +1,287 @@
+<template>
+  <div class="invoice-container">
+    <div class="invoice-generator wide">
+      <header class="header">
+        <div class="brand">
+          <h2>Pricing</h2>
+          <span class="sub-brand">Supplier costs, pricing rules, job costs and lead costs (admin only, never shown to customers)</span>
+        </div>
+        <div class="doc-toggle">
+          <button v-for="b in businessList" :key="b.id" :class="{ active: bizId === b.id }" @click="bizId = b.id">{{ b.name }}</button>
+        </div>
+      </header>
+
+      <p v-if="error" class="adm-msg bad">{{ error }}</p>
+      <p v-if="notice" class="adm-msg good">{{ notice }}</p>
+      <p class="muted" style="margin-top: 0">
+        All values here are starting values you can change. Changes apply to new quotes only; issued documents keep their prices.
+      </p>
+
+      <section class="section-group" v-if="starterCount">
+        <label class="section-label">Starting price list</label>
+        <p class="muted" style="margin-top: 0">
+          Adds {{ starter.toAdd }} of the {{ starter.total }} standard door packages, options and openers (with supplier costs)<template
+            v-if="starter.settingsMissing"
+          > and the starting pricing settings below</template>. Anything already there is never overwritten.
+        </p>
+        <button class="adm-btn primary" :disabled="busy" @click="loadStarter">Load starting price list</button>
+      </section>
+
+      <!-- ===== Supplier price list ===== -->
+      <section class="section-group">
+        <label class="section-label">Supplier price list</label>
+        <p class="muted" style="margin-top: 0">
+          Change a cost and the screen shows the selling price it affects. Doors use the rule (cost + {{ money(pricing?.doorMarkup || 0) }}, rounded up to
+          {{ money(pricing?.roundTo || 0) }}, minus delivery/removal); options keep their current markup.
+        </p>
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th class="num">Cost (pre-tax)</th>
+                <th>Cost updated</th>
+                <th class="num">Selling price</th>
+                <th class="num">By the rule</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="!costRows.length"><td colspan="6" class="muted">No supplier items yet.</td></tr>
+              <tr v-for="r in costRows" :key="r.p.id">
+                <td>
+                  <strong>{{ r.p.name }}</strong>
+                  <div class="muted" style="font-size: 11px">{{ categoryLabel(r.p.category) }}{{ r.p.active === false ? " · inactive" : "" }}</div>
+                </td>
+                <td class="num"><input type="number" step="0.01" min="0" v-model="drafts[r.p.id]" style="width: 100px" placeholder="—" /></td>
+                <td class="muted" style="white-space: nowrap">{{ r.p.costUpdatedAtISO ? r.p.costUpdatedAtISO.slice(0, 10) : "—" }}</td>
+                <td class="num">{{ r.p.kind === "bySize" ? "by size" : r.p.price == null ? "—" : money(r.p.price) }}</td>
+                <td class="num">
+                  <template v-if="r.suggested != null">
+                    <span :style="r.suggested !== r.p.price ? 'color:#fcd34d;font-weight:700' : ''">{{ money(r.suggested) }}</span>
+                  </template>
+                  <span v-else class="muted">—</span>
+                </td>
+                <td>
+                  <div class="adm-row" v-if="r.costChanged || (r.suggested != null && r.suggested !== r.p.price)">
+                    <button v-if="r.suggested != null && r.suggested !== r.p.price" class="adm-btn small primary" :disabled="busy" @click="saveCost(r, true)">
+                      {{ r.costChanged ? "Save cost + price" : "Use rule price" }}
+                    </button>
+                    <button v-if="r.costChanged" class="adm-btn small" :disabled="busy" @click="saveCost(r, false)">Save cost, keep price</button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ===== Price by door size ===== -->
+      <section class="section-group" v-if="bySize.length">
+        <label class="section-label">Price by door size</label>
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead>
+              <tr>
+                <th>Door size</th>
+                <th v-for="p in bySize" :key="p.id" class="num">{{ p.name }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="size in sizes" :key="size">
+                <td>{{ size }}</td>
+                <td v-for="p in bySize" :key="p.id" class="num">
+                  <input type="number" step="0.01" min="0" v-model="sizeDrafts[p.id][size]" placeholder="—" style="width: 90px" />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button class="adm-btn primary" style="margin-top: 10px" :disabled="busy" @click="saveBySize">Save prices by size</button>
+      </section>
+
+      <!-- ===== Rules ===== -->
+      <section class="section-group" v-if="pricing">
+        <label class="section-label">Pricing rules</label>
+        <div class="grid-layout">
+          <label class="input-wrapper"><span class="field-hint">Supplier</span><input v-model="pricing.supplier" /></label>
+          <label class="input-wrapper"><span class="field-hint">Door markup over cost ($)</span><input type="number" v-model.number="pricing.doorMarkup" /></label>
+          <label class="input-wrapper"><span class="field-hint">Round up to nearest ($)</span><input type="number" v-model.number="pricing.roundTo" /></label>
+          <label class="input-wrapper"><span class="field-hint">Max door width (ft)</span><input type="number" step="0.5" v-model.number="pricing.maxDoorWidthFt" /></label>
+          <label class="input-wrapper"><span class="field-hint">Minimum profit per door ($)</span><input type="number" v-model.number="pricing.profitFloorPerDoor" /></label>
+          <label class="input-wrapper"><span class="field-hint">Door line text ({size} = size)</span><input v-model="pricing.doorLineTemplate" /></label>
+          <label class="input-wrapper"><span class="field-hint">Delivery / removal line</span><input v-model="pricing.delivery.desc" /></label>
+          <label class="input-wrapper"><span class="field-hint">Delivery / removal price ($)</span><input type="number" v-model.number="pricing.delivery.price" /></label>
+        </div>
+        <label class="input-wrapper" style="margin-top: 12px">
+          <span class="field-hint">Included with every door at $0 (one per line)</span>
+          <textarea v-model="includedText" rows="3"></textarea>
+        </label>
+        <p v-if="ruleMismatch.length" class="adm-msg" style="margin-top: 12px">
+          {{ ruleMismatch.length }} door price(s) differ from the rule above. Use "Use rule price" in the supplier list to update them one by one, or
+          <button class="adm-btn small primary" :disabled="busy" @click="recalcAllDoors">recalculate all {{ ruleMismatch.length }}</button>
+        </p>
+      </section>
+
+      <!-- ===== Job + lead costs ===== -->
+      <section class="section-group" v-if="pricing">
+        <label class="section-label">Internal job costs</label>
+        <div v-for="(j, i) in pricing.jobCosts" :key="i" class="adm-row" style="margin-bottom: 8px; flex-wrap: nowrap">
+          <input v-model="j.label" placeholder="e.g. Trailer / delivery" />
+          <input type="number" step="0.01" v-model.number="j.amount" style="width: 110px" />
+          <select v-model="j.per" style="width: 130px">
+            <option value="door">per door</option>
+            <option value="job">per job</option>
+          </select>
+          <button class="remove-btn" @click="pricing.jobCosts.splice(i, 1)" title="Remove">✕</button>
+        </div>
+        <button class="add-btn" @click="pricing.jobCosts.push({ label: '', amount: 0, per: 'job' })">+ ADD JOB COST</button>
+
+        <label class="section-label" style="margin-top: 24px">Default lead cost per source</label>
+        <div class="grid-layout">
+          <label v-for="src in LEAD_SOURCES" :key="src" class="input-wrapper">
+            <span class="field-hint">{{ src }}</span>
+            <input type="number" step="0.01" min="0" v-model.number="pricing.leadCosts[src]" />
+          </label>
+        </div>
+        <button class="generate-btn" style="margin-top: 20px" :disabled="busy" @click="saveRules">SAVE PRICING SETTINGS</button>
+        <p class="muted" style="font-size: 12px" v-if="pricing.updatedAtISO">Last saved {{ pricing.updatedAtISO.slice(0, 16).replace("T", " ") }} by {{ pricing.updatedByEmail }}</p>
+      </section>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, ref, watch } from "vue";
+import { loadBusinesses, sortedBusinesses } from "../../../js/admin/businesses.js";
+import { categoryLabel, loadPresets, updatePreset, updatePresetCost, updatePresetPrice } from "../../../js/admin/presets.js";
+import { LEAD_SOURCES, checkStarterPriceList, doorPriceFromCost, loadPricing, loadStarterPriceList, savePricing, suggestedPrice } from "../../../js/admin/pricing.js";
+import { money, round2 } from "../../../js/admin/money.js";
+
+const params = new URLSearchParams(window.location.search);
+const businesses = ref({});
+const bizId = ref(params.get("biz") || "ygp");
+const presets = ref([]);
+const pricing = ref(null);
+const drafts = ref({}); // preset id -> cost being edited (string)
+const sizeDrafts = ref({}); // preset id -> { size: price }
+const busy = ref(false);
+const error = ref("");
+const notice = ref("");
+
+const businessList = computed(() => sortedBusinesses(businesses.value).filter((b) => b.active !== false));
+const mine = computed(() => presets.value.filter((p) => p.bizId === bizId.value));
+// How much of the server-side starting price list is not loaded yet.
+const starter = ref(null);
+const starterCount = computed(() => (starter.value ? starter.value.toAdd + (starter.value.settingsMissing ? 1 : 0) : 0));
+const toNum = (v) => (v === "" || v === null || v === undefined ? null : round2(v));
+
+// Supplier items: door packages, and anything with a cost or in the door option/opener groups.
+const costRows = computed(() =>
+  mine.value
+    .filter((p) => p.kind === "door" || p.cost != null || ["option", "opener"].includes(p.category))
+    .map((p) => {
+      const draft = toNum(drafts.value[p.id]);
+      const costChanged = draft !== (p.cost ?? null);
+      const basis = costChanged ? draft : p.cost;
+      const suggested = p.kind === "bySize" || !pricing.value ? null : suggestedPrice(p, basis, pricing.value);
+      return { p, draft, costChanged, suggested };
+    })
+);
+const bySize = computed(() => mine.value.filter((p) => p.kind === "bySize"));
+const sizes = computed(() => {
+  const s = mine.value.filter((p) => p.kind === "door" && p.size).map((p) => p.size);
+  bySize.value.forEach((p) => Object.keys(p.priceBySize || {}).forEach((k) => s.includes(k) || s.push(k)));
+  return s;
+});
+const ruleMismatch = computed(() =>
+  pricing.value ? mine.value.filter((p) => p.kind === "door" && p.cost != null && doorPriceFromCost(p.cost, pricing.value) !== p.price) : []
+);
+const includedText = computed({
+  get: () => (pricing.value?.includedLines || []).join("\n"),
+  set: (v) => (pricing.value.includedLines = v.split("\n").map((x) => x.trim()).filter(Boolean)),
+});
+
+async function load() {
+  error.value = "";
+  try {
+    const [b, list, pr] = await Promise.all([loadBusinesses(), loadPresets(), loadPricing(bizId.value)]);
+    businesses.value = b;
+    presets.value = list;
+    pricing.value = pr;
+    starter.value = await checkStarterPriceList(bizId.value).catch(() => null);
+    drafts.value = Object.fromEntries(list.map((p) => [p.id, p.cost ?? ""]));
+    sizeDrafts.value = Object.fromEntries(list.filter((p) => p.kind === "bySize").map((p) => [p.id, { ...(p.priceBySize || {}) }]));
+    for (const id of Object.keys(sizeDrafts.value)) for (const s of sizes.value) if (!(s in sizeDrafts.value[id])) sizeDrafts.value[id][s] = null;
+  } catch (e) {
+    error.value = e.message;
+  }
+}
+onMounted(load);
+watch(bizId, () => {
+  notice.value = "";
+  const url = new URL(window.location.href);
+  url.searchParams.set("biz", bizId.value);
+  window.history.replaceState(null, "", url);
+  load();
+});
+
+async function run(fn, ok) {
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    await fn();
+    await load();
+    notice.value = ok;
+  } catch (e) {
+    console.error(e);
+    error.value = e.message;
+  } finally {
+    busy.value = false;
+  }
+}
+
+function saveCost(r, usePrice) {
+  const label = r.p.name;
+  if (!r.costChanged && usePrice) {
+    return run(() => updatePresetPrice(r.p.id, r.suggested), `${label}: price set to ${money(r.suggested)}.`);
+  }
+  return run(
+    () => updatePresetCost(r.p.id, usePrice ? { cost: r.draft, price: r.suggested } : { cost: r.draft }),
+    usePrice ? `${label}: cost ${money(r.draft)}, price ${money(r.suggested)}.` : `${label}: cost ${money(r.draft)} saved, price kept.`
+  );
+}
+
+function recalcAllDoors() {
+  const list = ruleMismatch.value.map((p) => ({ p, price: doorPriceFromCost(p.cost, pricing.value) }));
+  const lines = list.map(({ p, price }) => `${p.name}: ${money(p.price)} -> ${money(price)}`).join("\n");
+  if (!confirm(`Update these selling prices?\n\n${lines}`)) return;
+  run(async () => {
+    for (const { p, price } of list) await updatePresetPrice(p.id, price);
+  }, `${list.length} door prices recalculated.`);
+}
+
+function saveBySize() {
+  run(async () => {
+    for (const p of bySize.value) {
+      const priceBySize = Object.fromEntries(Object.entries(sizeDrafts.value[p.id] || {}).map(([k, v]) => [k, toNum(v)]));
+      await updatePreset(p.id, { ...p, priceBySize }, p);
+    }
+  }, "Prices by size saved.");
+}
+
+function saveRules() {
+  run(() => savePricing(bizId.value, pricing.value), "Pricing settings saved. They apply to new quotes.");
+}
+
+function loadStarter() {
+  if (!confirm(`Add ${starterCount.value} starting presets and pricing settings for ${businesses.value[bizId.value]?.name}?`)) return;
+  let r = null;
+  run(async () => {
+    r = await loadStarterPriceList(bizId.value);
+  }, "").then(() => {
+    if (r) notice.value = `Starting price list loaded: ${r.added} presets added${r.settingsMissing ? " and pricing settings created" : ""}.`;
+  });
+}
+</script>

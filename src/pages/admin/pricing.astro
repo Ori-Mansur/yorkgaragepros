@@ -1,0 +1,10 @@
+---
+// Supplier costs, pricing rules, internal job costs and lead costs (admin only).
+import "../../styles/global.css";
+import AdminLayout from "../../layouts/AdminLayout.astro";
+import PricingScreen from "../../components/vue/admin/PricingScreen.vue";
+---
+
+<AdminLayout title="Pricing">
+    <PricingScreen client:only="vue" />
+</AdminLayout>

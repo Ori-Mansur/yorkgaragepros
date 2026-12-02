@@ -23,6 +23,7 @@
         <a href="/admin/dashboard/">Documents</a>
         <a href="/admin/documents/new/">+ New</a>
         <a href="/admin/presets/">Presets</a>
+        <a href="/admin/pricing/">Pricing</a>
         <a href="/admin/settings/">Settings</a>
         <span class="spacer"></span>
         <span class="admin-user">{{ user?.email }}</span>
@@ -473,6 +474,8 @@ input:disabled {
 
 /* ---- Additions for the other admin screens (things the invoice creator has no style for) ---- */
 .invoice-generator.wide { max-width: 1100px; }
+.item-cost { flex: 0.8; }
+.item-row.missing .item-price { border-color: #ef4444; }
 .input-wrapper { display: flex; flex-direction: column; gap: 6px; }
 input[type="checkbox"] { width: auto; }
 .section-group .section-label { display: block; }

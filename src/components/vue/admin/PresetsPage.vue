@@ -55,11 +55,12 @@
               <tr v-for="p in shown" :key="p.id" :style="p.active === false ? 'opacity:.55' : ''">
                 <td>
                   <strong>{{ p.name }}</strong>
+                  <span v-if="p.kind === 'door'" class="badge" style="margin-left: 6px">package</span>
                   <span v-if="p.isEmergencyRate" class="badge partially_paid" style="margin-left: 6px">after-hours</span>
                 </td>
-                <td class="muted">{{ p.description || p.name }}</td>
+                <td class="muted">{{ p.kind === "door" ? `${p.size} garage door, installed + included items + delivery` : p.description || p.name }}</td>
                 <td>{{ categoryLabel(p.category) }}</td>
-                <td class="num">{{ money(p.price) }}</td>
+                <td class="num">{{ p.kind === "bySize" ? "by size" : p.price == null ? "—" : money(p.price) }}</td>
                 <td>{{ p.taxable === false ? "No" : "Yes" }}</td>
                 <td>
                   <span class="badge" :class="p.active === false ? 'void' : 'paid'">{{ p.active === false ? "Inactive" : "Active" }}</span>
@@ -90,7 +91,21 @@
           <textarea v-model="editing.description" rows="2" placeholder="Replace torsion spring(s), lubricate and adjust door"></textarea>
         </label>
         <div class="grid-layout">
-          <label class="input-wrapper"><span class="field-hint">Default price</span><input type="number" step="0.01" min="0" v-model.number="editing.price" /></label>
+          <label class="input-wrapper">
+            <span class="field-hint">Type</span>
+            <select v-model="editing.kind">
+              <option value="item">Single line</option>
+              <option value="door">Door package (door + included + delivery)</option>
+              <option value="bySize">Price by door size</option>
+            </select>
+          </label>
+          <label v-if="editing.kind === 'door'" class="input-wrapper"><span class="field-hint">Door size</span><input v-model="editing.size" placeholder="9x7" /></label>
+          <label v-if="editing.kind !== 'bySize'" class="input-wrapper">
+            <span class="field-hint">{{ editing.kind === "door" ? "Door installed price" : "Default price" }} (blank = set on quote)</span>
+            <input type="number" step="0.01" min="0" v-model="editing.price" />
+          </label>
+          <label class="input-wrapper"><span class="field-hint">Supplier cost (internal)</span><input type="number" step="0.01" min="0" v-model="editing.cost" /></label>
+          <label class="input-wrapper"><span class="field-hint">Supplier</span><input v-model="editing.supplier" placeholder="Supplier name" /></label>
           <label class="input-wrapper">
             <span class="field-hint">Category</span>
             <select v-model="editing.category">
@@ -101,7 +116,11 @@
         <label class="adm-row" style="font-size: 14px"><input type="checkbox" v-model="editing.taxable" /> Charge HST (13%)</label>
         <label class="adm-row" style="font-size: 14px"><input type="checkbox" v-model="editing.isEmergencyRate" /> Emergency / after-hours rate</label>
         <label class="adm-row" style="font-size: 14px"><input type="checkbox" v-model="editing.active" /> Active (shown in the invoice picker)</label>
-        <p class="muted" style="font-size: 12px">Changes apply to new documents only. Issued documents keep their own copy.</p>
+        <p class="muted" style="font-size: 12px">
+          Changes apply to new documents only. Issued documents keep their own copy.
+          <template v-if="editing.kind === 'bySize'"> Prices per door size are set on the Pricing screen.</template>
+          <template v-if="editing.kind === 'door'"> Included items and the delivery/removal line come from the Pricing screen.</template>
+        </p>
         <p v-if="dlgError" class="adm-msg bad">{{ dlgError }}</p>
         <div class="adm-row">
           <button class="adm-btn primary" :disabled="busy" @click="save">Save</button>
@@ -182,8 +201,8 @@ watch(bizId, () => {
 function openEdit(p) {
   dlgError.value = "";
   editing.value = p
-    ? { ...p }
-    : { bizId: bizId.value, name: "", description: "", price: 0, category: category.value || "repair", taxable: true, isEmergencyRate: false, active: true };
+    ? { kind: "item", cost: null, supplier: "", ...p, price: p.price ?? "", cost: p.cost ?? "" }
+    : { bizId: bizId.value, kind: "item", name: "", description: "", price: "", cost: "", supplier: "", category: category.value || "repair", taxable: true, isEmergencyRate: false, active: true };
 }
 
 async function run(fn, ok) {
@@ -206,7 +225,8 @@ async function run(fn, ok) {
 
 async function save() {
   const p = editing.value;
-  const ok = await run(() => (p.id ? updatePreset(p.id, p) : createPreset(p)), `"${p.name}" saved.`);
+  const before = presets.value.find((x) => x.id === p.id);
+  const ok = await run(() => (p.id ? updatePreset(p.id, p, before) : createPreset(p)), `"${p.name}" saved.`);
   if (ok) {
     editing.value = null;
     await load();

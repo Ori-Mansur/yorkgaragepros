@@ -141,3 +141,6 @@ exports.revokePublicLinks = onCall(
     return result;
   }
 );
+
+// Starting price list (supplier costs stay server-side).
+exports.loadStarterPriceList = require("./pricingStarter.js").makeLoadStarterPriceList(assertAdmin);

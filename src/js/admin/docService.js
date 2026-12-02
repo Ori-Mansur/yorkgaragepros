@@ -246,6 +246,11 @@ export async function createDocument(input) {
     // ---- writes
     tx.set(docRef, data);
     tx.set(doc(db, "documents", docRef.id, "private", "billTo"), stamp(billToData(input.billTo)));
+    // Internal costing (supplier costs, lead + job costs, profit). Admin-only,
+    // never printed; kept apart from the document like the bill-to details.
+    if (input.costing && type !== "CREDIT_NOTE") {
+      tx.set(doc(db, "documents", docRef.id, "private", "costing"), stamp(cleanCosting(input.costing)));
+    }
     num.commit();
 
     if (type === "RECEIPT") {
@@ -440,6 +445,7 @@ export async function convertQuoteToInvoice(quoteId, { issueDate, dueDate } = {}
     const q = normalizeDoc(qSnap.data());
     if (q.type !== "QUOTE" || ["converted", "void", "declined"].includes(q.status)) throw new Error("This quote cannot be converted.");
     const billSnap = await tx.get(doc(db, "documents", quoteId, "private", "billTo"));
+    const costSnap = await tx.get(doc(db, "documents", quoteId, "private", "costing"));
     const num = await takeNumber(tx, q.bizId, "INVOICE");
     const depSnaps = [];
     for (const id of deposits) depSnaps.push(await tx.get(doc(db, "payments", id)));
@@ -470,6 +476,7 @@ export async function convertQuoteToInvoice(quoteId, { issueDate, dueDate } = {}
       })
     );
     tx.set(doc(db, "documents", invRef.id, "private", "billTo"), stamp(billSnap.exists() ? billToData(billSnap.data()) : {}));
+    if (costSnap.exists()) tx.set(doc(db, "documents", invRef.id, "private", "costing"), stamp(cleanCosting(costSnap.data())));
     num.commit();
     tx.update(qRef, stamp({ status: "converted", convertedTo: invRef.id, convertedToNumber: num.number }));
     for (const s of live) tx.update(s.ref, stamp({ invoiceId: invRef.id }));
@@ -500,19 +507,45 @@ export async function getDocumentFull(id) {
   if (!snap.exists()) return null;
   const raw = snap.data();
   const d = { id, ...normalizeDoc(raw) };
-  const [billSnap, payments, audit, sends, credits] = await Promise.all([
+  const [billSnap, costSnap, payments, audit, sends, credits] = await Promise.all([
     d.legacy ? null : getDoc(doc(db, "documents", id, "private", "billTo")),
+    d.legacy ? null : getDoc(doc(db, "documents", id, "private", "costing")),
     paymentsFor(id),
     getDocs(query(collection(db, "auditLog"), where("relatedDocId", "==", id))),
     getDocs(query(collection(db, "sendLog"), where("docId", "==", id))),
     getDocs(query(collection(db, "documents"), where("revisesDocId", "==", id))),
   ]);
   d.billTo = d.legacy ? legacyBillTo(raw) : billSnap?.exists() ? billSnap.data() : {};
+  d.costing = costSnap?.exists() ? costSnap.data() : null;
   d.payments = payments;
   d.history = audit.docs.map((x) => ({ id: x.id, ...x.data() })).sort((a, b) => (a.eventTime || "").localeCompare(b.eventTime || ""));
   d.sends = sends.docs.map((x) => ({ id: x.id, ...x.data() })).sort((a, b) => (b.sentAtISO || "").localeCompare(a.sentAtISO || ""));
   d.creditNotes = credits.docs.map((x) => ({ id: x.id, ...normalizeDoc(x.data()) }));
   return d;
+}
+
+// ---------------------------------------------------------------- internal costing
+
+/** Only the fields we keep; lines are aligned with the document's items. */
+function cleanCosting(c) {
+  const num = (v) => (v === null || v === undefined || v === "" ? null : round2(v));
+  return {
+    leadSource: c.leadSource || "",
+    leadCost: num(c.leadCost) ?? 0,
+    jobCosts: (c.jobCosts || []).map((j) => ({ label: String(j.label || ""), amount: num(j.amount) ?? 0, per: j.per === "job" ? "job" : "door" })),
+    lines: (c.lines || []).map((l) => ({ cost: num(l.cost), kind: l.kind || "", size: l.size || "" })),
+    profitFloorPerDoor: num(c.profitFloorPerDoor) ?? 0,
+    summary: c.summary || null,
+  };
+}
+
+/** Update the lead source/cost etc. after issue (e.g. the real HomeStars charge). */
+export async function saveCosting(docId, costing) {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, "documents", docId, "private", "costing");
+    await tx.get(ref);
+    tx.set(ref, stamp(cleanCosting(costing)));
+  });
 }
 
 // ---------------------------------------------------------------- PDFs in Storage (private)

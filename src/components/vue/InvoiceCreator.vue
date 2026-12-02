@@ -121,16 +121,105 @@
             <a :href="`/admin/presets/?biz=${form.bizId}`" style="color: #f59e0b">Add presets</a>
           </p>
         </div>
-        <div v-for="(item, index) in form.items" :key="index" class="item-row">
+        <div v-for="(item, index) in form.items" :key="index" class="item-row" :class="{ missing: item.priceMissing }">
           <input v-model="item.desc" placeholder="Description" class="item-desc" />
           <input v-model.number="item.qty" type="number" placeholder="Qty" class="item-qty" />
-          <input v-model.number="item.price" type="number" step="0.01" placeholder="Price" class="item-price" />
+          <input
+            v-model.number="item.price"
+            type="number"
+            step="0.01"
+            :placeholder="item.priceMissing ? 'Set price' : 'Price'"
+            class="item-price"
+            @input="item.priceMissing = false"
+          />
+          <input
+            v-if="mode !== 'credit'"
+            v-model.number="item.cost"
+            type="number"
+            step="0.01"
+            placeholder="Cost"
+            class="item-cost"
+            title="Your cost (internal, never shown to the customer)"
+          />
           <label class="taxable-toggle" title="Charge HST on this line">
             <input type="checkbox" v-model="item.taxable" /> HST
           </label>
           <button class="remove-btn" @click="removeItem(index)" title="Remove">✕</button>
         </div>
         <button class="add-btn" @click="addItem">+ ADD LINE ITEM</button>
+        <button v-if="mode !== 'credit' && pricing?.doorMarkup" class="add-btn" style="margin-top: 8px" @click="custom.open = !custom.open">
+          {{ custom.open ? "CLOSE CUSTOM SIZE" : "+ CUSTOM SIZE DOOR" }}
+        </button>
+        <div v-if="custom.open" class="summary-card" style="margin-top: 12px">
+          <div class="grid-layout">
+            <div class="input-wrapper">
+              <span class="field-hint">WIDTH (FT / IN)</span>
+              <div class="adm-row" style="flex-wrap: nowrap"><input v-model.number="custom.wFt" type="number" min="1" /><input v-model.number="custom.wIn" type="number" min="0" max="11" /></div>
+            </div>
+            <div class="input-wrapper">
+              <span class="field-hint">HEIGHT (FT / IN)</span>
+              <div class="adm-row" style="flex-wrap: nowrap"><input v-model.number="custom.hFt" type="number" min="1" /><input v-model.number="custom.hIn" type="number" min="0" max="11" /></div>
+            </div>
+            <div class="input-wrapper">
+              <span class="field-hint">{{ (pricing.supplier || "SUPPLIER").toUpperCase() }} COST (PRE-TAX)</span>
+              <input v-model.number="custom.cost" type="number" step="0.01" min="0" />
+            </div>
+            <div class="input-wrapper">
+              <span class="field-hint">DOOR INSTALLED PRICE</span>
+              <input v-model.number="custom.override" type="number" step="0.01" min="0" :placeholder="customSuggested == null ? '' : String(customSuggested)" />
+            </div>
+          </div>
+          <div class="adm-row" style="margin-top: 10px; font-size: 13px">
+            <label class="taxable-toggle"><input type="checkbox" v-model="custom.lowHeadroom" /> Low headroom</label>
+            <label class="taxable-toggle"><input type="checkbox" v-model="custom.highLift" /> High lift</label>
+            <label class="taxable-toggle"><input type="checkbox" v-model="custom.verticalLift" /> Vertical lift</label>
+          </div>
+          <p class="hint">
+            Size {{ customSize }}.
+            <template v-if="customSuggested != null">
+              Suggested {{ money(customSuggested) }} = cost + {{ money(pricing.doorMarkup) }} rounded up to {{ money(pricing.roundTo) }},
+              minus {{ money(pricing.delivery?.price || 0) }} delivery/removal (its own line). Type a price to override.
+            </template>
+          </p>
+          <p v-if="customError" class="banner bad" style="margin-top: 8px">{{ customError }}</p>
+          <button class="add-btn" style="margin-top: 8px" @click="addCustomDoor">ADD {{ customSize }} DOOR PACKAGE</button>
+        </div>
+      </section>
+
+      <!-- Internal only: never printed or shown to the customer -->
+      <section class="section-group" v-if="mode !== 'credit' && pricing">
+        <label class="section-label">Lead &amp; profit (internal, not on the document)</label>
+        <div class="grid-layout">
+          <div class="input-wrapper">
+            <span class="field-hint">LEAD SOURCE</span>
+            <select v-model="costing.leadSource" @change="onLeadSource">
+              <option value="">Not set</option>
+              <option v-for="l in LEAD_SOURCES" :key="l" :value="l">{{ l }}</option>
+            </select>
+          </div>
+          <div class="input-wrapper">
+            <span class="field-hint">ACTUAL LEAD COST</span>
+            <input v-model.number="costing.leadCost" type="number" step="0.01" min="0" />
+          </div>
+          <div class="input-wrapper" v-for="(j, i) in costing.jobCosts" :key="i">
+            <span class="field-hint">{{ j.label.toUpperCase() }} ({{ j.per === "door" ? "PER DOOR" : "PER JOB" }})</span>
+            <input v-model.number="j.amount" type="number" step="0.01" min="0" />
+          </div>
+        </div>
+        <div class="summary-card" style="margin-top: 12px">
+          <div class="summary-row"><span>Revenue before HST (after discount)</span><span>{{ money(profit.revenue) }}</span></div>
+          <div class="summary-row"><span>Supplier cost</span><span>-{{ money(profit.goodsCost) }}</span></div>
+          <div class="summary-row"><span>Job costs</span><span>-{{ money(profit.jobCostTotal) }}</span></div>
+          <div class="summary-row"><span>Lead cost</span><span>-{{ money(profit.leadCost) }}</span></div>
+          <div class="summary-row total-row">
+            <span>Profit{{ profit.doors ? ` (${profit.doors} door${profit.doors > 1 ? "s" : ""}: ${money(profit.perDoor)} each)` : "" }}</span>
+            <span class="total-amount">{{ money(profit.profit) }}</span>
+          </div>
+        </div>
+        <p v-if="profit.belowFloor" class="banner bad" style="margin-top: 12px">
+          Profit is {{ money(profit.perDoor) }} per door, below your {{ money(profit.floor) }} minimum.
+        </p>
+        <p v-if="profit.missingCost.length" class="hint">No cost entered for: {{ profit.missingCost.join(", ") }} (counted as $0).</p>
       </section>
 
       <section class="promo-box" v-if="mode !== 'credit'">
@@ -204,7 +293,7 @@
 <script setup>
 // Issue invoices, quotes, sales receipts, credit notes and revised invoices.
 // Numbers are assigned when saving (Firestore transaction), never in advance.
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { setOptions, importLibrary } from "@googlemaps/js-api-loader";
 import { loadBusinesses, sortedBusinesses } from "../../js/admin/businesses.js";
 import {
@@ -217,7 +306,8 @@ import {
   storePdf,
 } from "../../js/admin/docService.js";
 import { buildDocumentPdf, pdfBlob } from "../../js/admin/pdf.js";
-import { PRESET_CATEGORIES, loadPresets, presetToLine } from "../../js/admin/presets.js";
+import { PRESET_CATEGORIES, loadPresets, presetToLines } from "../../js/admin/presets.js";
+import { LEAD_SOURCES, computeProfit, doorPackageLines, doorPriceFromCost, loadPricing, sizeLabel } from "../../js/admin/pricing.js";
 import { computeTotals, money, PAYMENT_METHODS, round2, todayISO } from "../../js/admin/money.js";
 
 // --- mode from the URL: new | credit (?creditFor=id) | revise (?replaces=id)
@@ -285,11 +375,68 @@ function addPreset() {
   const p = presets.value.find((x) => x.id === presetPick.value);
   presetPick.value = "";
   if (!p) return;
-  const line = presetToLine(p);
+  // Price-by-size options use the size of the door already on the quote.
+  const doorSize = form.items.find((i) => i.kind === "door" && i.size)?.size;
+  addLines(presetToLines(p, pricing.value || {}, { size: doorSize }));
+}
+
+/** Append lines, replacing an empty trailing line. */
+function addLines(lines) {
   const last = form.items[form.items.length - 1];
-  // Fill an empty trailing line instead of adding a new one.
-  if (last && !String(last.desc || "").trim() && !(Number(last.price) > 0)) Object.assign(last, line);
-  else form.items.push(line);
+  if (last && !String(last.desc || "").trim() && !(Number(last.price) > 0)) form.items.pop();
+  form.items.push(...lines);
+}
+
+// --- pricing settings, lead source and profit (internal)
+const pricing = ref(null);
+const costing = reactive({ leadSource: "", leadCost: 0, jobCosts: [] });
+async function loadPricingFor(bizId, keepCosting = false) {
+  pricing.value = await loadPricing(bizId).catch(() => null);
+  if (!keepCosting && pricing.value) {
+    costing.jobCosts = (pricing.value.jobCosts || []).map((j) => ({ ...j }));
+    costing.leadCost = costing.leadSource ? pricing.value.leadCosts?.[costing.leadSource] ?? 0 : 0;
+  }
+}
+watch(() => form.bizId, (b, old) => old && mode === "new" && loadPricingFor(b));
+function onLeadSource() {
+  costing.leadCost = pricing.value?.leadCosts?.[costing.leadSource] ?? 0;
+}
+const profit = computed(() =>
+  computeProfit({
+    lines: form.items,
+    discount: totals.value.discount,
+    leadCost: costing.leadCost,
+    jobCosts: costing.jobCosts,
+    floor: pricing.value?.profitFloorPerDoor ?? 0,
+  })
+);
+
+// --- custom size door: price = supplier cost + markup, rounded up (override allowed)
+const custom = reactive({ open: false, wFt: 8, wIn: 0, hFt: 7, hIn: 0, cost: null, override: null, lowHeadroom: false, highLift: false, verticalLift: false });
+const customSize = computed(() => sizeLabel(custom.wFt, custom.wIn, custom.hFt, custom.hIn));
+const customSuggested = computed(() => (pricing.value ? doorPriceFromCost(custom.cost, pricing.value) : null));
+const customError = ref("");
+function addCustomDoor() {
+  customError.value = "";
+  const widthFt = (Number(custom.wFt) || 0) + (Number(custom.wIn) || 0) / 12;
+  const max = Number(pricing.value?.maxDoorWidthFt || 0);
+  if (!(widthFt > 0) || !(Number(custom.hFt) > 0)) return (customError.value = "Enter the width and height.");
+  if (max && widthFt > max) return (customError.value = `Maximum width is ${max} ft.`);
+  if (Number(custom.wIn) > 11 || Number(custom.hIn) > 11) return (customError.value = "Inches must be 0 to 11.");
+  const price = custom.override !== null && custom.override !== "" ? Number(custom.override) : customSuggested.value;
+  const lines = doorPackageLines({ size: customSize.value, price, cost: custom.cost }, pricing.value);
+  const extras = [
+    ["lowHeadroom", "low headroom"],
+    ["highLift", "high lift"],
+    ["verticalLift", "vertical lift"],
+  ];
+  for (const [key, name] of extras) {
+    if (!custom[key]) continue;
+    const pr = presets.value.find((x) => x.bizId === form.bizId && x.active !== false && x.name.toLowerCase().includes(name));
+    lines.push(...(pr ? presetToLines(pr, pricing.value, { size: customSize.value }) : [{ desc: name[0].toUpperCase() + name.slice(1), qty: 1, price: 0, priceMissing: true, taxable: true, kind: "option", cost: null }]));
+  }
+  addLines(lines);
+  Object.assign(custom, { open: false, cost: null, override: null, lowHeadroom: false, highLift: false, verticalLift: false });
 }
 const removeItem = (index) => form.items.length > 1 && form.items.splice(index, 1);
 
@@ -299,6 +446,7 @@ onMounted(async () => {
     businesses.value = biz;
     counters.value = ctr;
     presets.value = pre;
+    await loadPricingFor(form.bizId, mode === "revise");
     if (mode === "new" && biz[form.bizId]?.defaultNotes !== undefined) form.notes = biz[form.bizId].defaultNotes;
     if (mode !== "new") await loadSource(creditFor || replaces);
   } catch (e) {
@@ -319,7 +467,12 @@ async function loadSource(id) {
   form.hstEnabled = (d.hstRate ?? 0.13) > 0;
   form.notes = mode === "credit" ? "" : d.notes || "";
   if (mode === "revise") {
-    form.items = d.items.map((i) => ({ ...i }));
+    form.items = d.items.map((i, n) => ({ ...i, ...(d.costing?.lines?.[n] || {}) }));
+    if (d.costing) {
+      costing.leadSource = d.costing.leadSource || "";
+      costing.leadCost = d.costing.leadCost || 0;
+      costing.jobCosts = (d.costing.jobCosts || []).map((j) => ({ ...j }));
+    }
     form.dueDate = d.dueDate || "";
     form.depositPct = d.depositPct || 0;
     form.promoLabel = d.promoLabel || "";
@@ -365,6 +518,8 @@ function validate() {
   if (!form.items.some((i) => String(i.desc).trim())) return "Please add at least one service or part.";
   if (!(totals.value.total > 0)) return "The total must be more than $0.";
   if (mode !== "new" && !form.reason.trim()) return "Please enter a reason.";
+  const missing = form.items.filter((i) => i.priceMissing).map((i) => i.desc);
+  if (missing.length) return `Set the price for: ${missing.join(", ")}.`;
   if (mode === "credit" && source.value && totals.value.total > source.value.total - (source.value.creditTotal || 0) + 0.004) {
     return "The credit is larger than the invoice.";
   }
@@ -384,6 +539,15 @@ async function save() {
       creditReason: mode === "credit" ? form.reason : "",
       replacesDocId: mode === "revise" ? replaces : null,
       replaceReason: mode === "revise" ? form.reason : "",
+      costing:
+        mode === "credit" || !pricing.value
+          ? null
+          : {
+              ...costing,
+              lines: form.items.map((i) => ({ cost: i.cost, kind: i.kind, size: i.size })),
+              profitFloorPerDoor: pricing.value.profitFloorPerDoor,
+              summary: profit.value,
+            },
     });
 
     if (mode === "new" && form.payNowAmount > 0 && (docType.value === "INVOICE" || docType.value === "QUOTE")) {
