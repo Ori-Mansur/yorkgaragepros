@@ -57,9 +57,11 @@ function cleanItems(lines) {
   }));
 }
 
+// Customer details for a document, kept in documents/{id}/private/billTo
+// (apart from amounts) under the original field names.
 function billToData(b) {
   return {
-    name: String(b?.name || "").trim(),
+    clientName: String(b?.clientName || "").trim(),
     address: String(b?.address || "").trim(),
     postalCode: (b?.postalCode || extractPostalCode(b?.address)).toUpperCase(),
     email: String(b?.email || "").trim(),
@@ -70,7 +72,7 @@ function billToData(b) {
 /** Legacy records keep the customer inline; new ones in documents/{id}/private/billTo. */
 function legacyBillTo(raw) {
   return {
-    name: raw.clientName || "",
+    clientName: raw.clientName || "",
     address: raw.address || "",
     postalCode: extractPostalCode(raw.address),
     email: raw.email || "",
@@ -202,9 +204,11 @@ export async function createDocument(input) {
       quoteKind: type === "QUOTE" ? input.quoteKind || "firm" : null,
       depositPct: type === "QUOTE" || type === "INVOICE" ? Number(input.depositPct) || 0 : 0,
       items: cleanItems(totals.lines),
+      // discountValue = discount in dollars (same meaning as the original
+      // invoice creator); discountType + discountInput = what was typed.
       discountType: input.discountType || "fixed",
-      discountValue: Number(input.discountValue) || 0,
-      discount: totals.discount,
+      discountInput: Number(input.discountValue) || 0,
+      discountValue: totals.discount,
       promoLabel: input.promoLabel || "",
       subtotal: totals.subtotal,
       taxableSubtotal: totals.taxableSubtotal,
@@ -215,7 +219,7 @@ export async function createDocument(input) {
       creditTotal: 0,
       balance: type === "INVOICE" || type === "RECEIPT" ? st.balance : 0,
       notes: input.notes || "",
-      paymentMethod: type === "RECEIPT" ? input.paymentMethod || "cash" : null,
+      paymentMethod: type === "RECEIPT" ? input.paymentMethod || "Cash" : null,
       customerId: input.customerId || null,
       jobId: input.jobId || null,
       revisesDocId: input.revisesDocId || null,
@@ -225,7 +229,7 @@ export async function createDocument(input) {
       creditReason: type === "CREDIT_NOTE" ? input.creditReason || "" : null,
       salePaymentId: payRef ? payRef.id : null,
       pdfVersion: 0,
-      pdfPath: null,
+      storagePath: null,
     });
 
     // ---- writes
@@ -249,7 +253,7 @@ export async function createDocument(input) {
           date: input.issueDate,
           amount: totals.total,
           tip: 0,
-          method: input.paymentMethod || "cash",
+          method: input.paymentMethod || "Cash",
           note: "",
           voided: false,
           paidToDate: totals.total,
@@ -342,7 +346,7 @@ export async function recordPayment(targetId, p) {
         paidToDate: amountPaid,
         balanceAfter: s.balance,
         pdfVersion: 0,
-        pdfPath: null,
+        storagePath: null,
       })
     );
     num.commit();
@@ -432,7 +436,7 @@ export async function convertQuoteToInvoice(quoteId, { issueDate, dueDate } = {}
     const amountPaid = round2(live.reduce((s, p) => s + (Number(p.data().amount) || 0), 0));
     const st = invoiceStatus({ total: q.total, amountPaid });
 
-    const { createdAt, createdBy, createdByEmail, updatedAt, updatedBy, updatedByEmail, pdfPath, pdfVersion, legacy, ...rest } = q;
+    const { createdAt, createdBy, createdByEmail, updatedAt, updatedBy, updatedByEmail, storagePath, pdfVersion, legacy, discount, ...rest } = q;
     tx.set(
       invRef,
       created({
@@ -451,7 +455,7 @@ export async function convertQuoteToInvoice(quoteId, { issueDate, dueDate } = {}
         convertedFrom: quoteId,
         convertedFromNumber: q.number,
         pdfVersion: 0,
-        pdfPath: null,
+        storagePath: null,
       })
     );
     tx.set(doc(db, "documents", invRef.id, "private", "billTo"), stamp(billSnap.exists() ? billToData(billSnap.data()) : {}));
@@ -510,7 +514,8 @@ export async function storePdf({ collectionName, id, bizId, number, currentVersi
   await runTransaction(db, async (tx) => {
     const ref = doc(db, collectionName, id);
     await tx.get(ref);
-    tx.update(ref, stamp({ pdfPath: path, pdfVersion: version }));
+    // "storagePath" = same field the original invoice creator used for the PDF.
+    tx.update(ref, stamp({ storagePath: path, pdfVersion: version }));
   });
   return { path, version };
 }

@@ -228,14 +228,14 @@ async function handleSubmit() {
   isSubmitting.value = true;
 
   try {
-    let filePaths = [];
+    let fileUrls = [];
     if (formData.photos.length > 0) {
-      filePaths = await uploadFilesToFirebase(formData.photos);
+      fileUrls = await uploadFilesToFirebase(formData.photos);
     }
 
     const leadData = {
       ...formData,
-      filePaths: filePaths,
+      fileUrls: fileUrls, // private storage paths (field name kept)
       fileCount: formData.photos.length,
     };
 

@@ -12,8 +12,8 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024;
  * Uploads an array of File objects to Firebase Storage.
  * @param {Array<File>} files - An array of File objects from the input field.
  * @param {string} collectionPath - The path within storage (e.g., 'booking_photos').
- * @returns {Promise<Array<string>>} Storage paths of the uploaded files. Files are private
- *   (admins only); no public download links are created.
+ * @returns {Promise<Array<string>>} Storage paths of the uploaded files (saved in the lead's
+ *   existing "fileUrls" field). Files are private (admins only); no public links are created.
  * @throws {Error} Throws an error if storage is not initialized or upload fails.
  */
 export async function uploadFilesToFirebase(files, collectionPath = 'booking_photos') {

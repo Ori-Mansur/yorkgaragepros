@@ -235,7 +235,7 @@ async function handleSubmit() {
 
     // }
     console.log(formData);
-    const filePaths = await uploadFilesToFirebase(
+    const fileUrls = await uploadFilesToFirebase(
       formData.photos
     );
     
@@ -243,7 +243,7 @@ async function handleSubmit() {
     // Step 2: Prepare final lead data
     const leadData = {
       ...formData,
-      filePaths: filePaths, // Private storage paths (admins only)
+      fileUrls: fileUrls, // Private storage paths, admins only (field name kept)
       fileCount: formData.photos.length,
     };
     delete leadData.photos

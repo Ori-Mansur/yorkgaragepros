@@ -89,7 +89,7 @@ function clientBlock(pdf, label, billTo, y) {
   bold(pdf).setFontSize(10).setTextColor(30, 41, 59);
   pdf.text(label, 40, y);
   bold(pdf).setFontSize(11).setTextColor(0);
-  pdf.text(billTo?.name || "Customer", 40, y + 15);
+  pdf.text(billTo?.clientName || "Customer", 40, y + 15);
   normal(pdf).setFontSize(9).setTextColor(80);
   const lines = [billTo?.address, billTo?.phone, billTo?.email].filter(Boolean);
   const wrapped = lines.flatMap((l) => pdf.splitTextToSize(String(l), 300));

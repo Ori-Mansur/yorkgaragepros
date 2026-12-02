@@ -1,14 +1,18 @@
 <template>
-  <div class="adm-page">
-    <div class="adm-wrap">
-      <h1>Settings</h1>
-      <p class="adm-sub">Businesses, document numbering, admins and file links</p>
+  <div class="invoice-container">
+    <div class="invoice-generator wide">
+      <header class="header">
+        <div class="brand">
+          <h2>Settings</h2>
+          <span class="sub-brand">Businesses, document numbering, admins and file links</span>
+        </div>
+      </header>
       <p v-if="error" class="adm-msg bad">{{ error }}</p>
       <p v-if="notice" class="adm-msg good">{{ notice }}</p>
 
       <!-- ===== Numbering ===== -->
-      <div class="adm-card">
-        <h2>Document numbering</h2>
+      <section class="section-group">
+        <label class="section-label">Document numbering</label>
         <p class="muted" style="margin-top: 0">
           Each sequence is set up once. After that numbers are assigned automatically when a document is saved, always +1,
           and can never be changed or reused.
@@ -45,45 +49,45 @@
             </table>
           </div>
         </div>
-      </div>
+      </section>
 
       <!-- ===== Businesses ===== -->
-      <div class="adm-card">
-        <h2>Businesses</h2>
+      <section class="section-group">
+        <label class="section-label">Businesses</label>
         <div class="adm-row" style="margin-bottom: 14px">
           <button v-for="b in businessList" :key="b.id" class="adm-btn" :class="{ primary: editId === b.id }" @click="editBusiness(b.id)">
             {{ b.name }}
           </button>
         </div>
         <div v-if="edit" class="adm-stack">
-          <div class="adm-grid">
-            <label class="adm-field">Display name<input v-model="edit.name" /></label>
-            <label class="adm-field">Legal / registered name<input v-model="edit.legalName" /></label>
-            <label class="adm-field">HST number<input v-model="edit.hstNumber" /></label>
-            <label class="adm-field">Phone<input v-model="edit.phone" /></label>
-            <label class="adm-field">Email shown on documents<input v-model="edit.email" /></label>
-            <label class="adm-field">Customer replies go to<input v-model="edit.replyTo" /></label>
-            <label class="adm-field">Website<input v-model="edit.website" /></label>
-            <label class="adm-field">Address<input v-model="edit.address" /></label>
-            <label class="adm-field">Logo (path on this site)<input v-model="edit.logoUrl" placeholder="/logo.png" /></label>
-            <label class="adm-field">Accent colour<input v-model="edit.colorPrimary" placeholder="#f59e0b" /></label>
-            <label class="adm-field">Header colour<input v-model="edit.colorDark" placeholder="#1e293b" /></label>
-            <label class="adm-field">Default deposit %<input type="number" v-model.number="edit.defaultDepositPct" /></label>
-            <label class="adm-field">Google review link<input v-model="edit.googleReviewUrl" placeholder="https://g.page/r/..." /></label>
-            <label class="adm-field">HomeStars profile link<input v-model="edit.homestarsUrl" /></label>
+          <div class="grid-layout">
+            <label class="input-wrapper"><span class="field-hint">Display name</span><input v-model="edit.name" /></label>
+            <label class="input-wrapper"><span class="field-hint">Legal / registered name</span><input v-model="edit.legalName" /></label>
+            <label class="input-wrapper"><span class="field-hint">HST number</span><input v-model="edit.hstNumber" /></label>
+            <label class="input-wrapper"><span class="field-hint">Phone</span><input v-model="edit.phone" /></label>
+            <label class="input-wrapper"><span class="field-hint">Email shown on documents</span><input v-model="edit.email" /></label>
+            <label class="input-wrapper"><span class="field-hint">Customer replies go to</span><input v-model="edit.replyTo" /></label>
+            <label class="input-wrapper"><span class="field-hint">Website</span><input v-model="edit.website" /></label>
+            <label class="input-wrapper"><span class="field-hint">Address</span><input v-model="edit.address" /></label>
+            <label class="input-wrapper"><span class="field-hint">Logo (path on this site)</span><input v-model="edit.logoUrl" placeholder="/logo.png" /></label>
+            <label class="input-wrapper"><span class="field-hint">Accent colour</span><input v-model="edit.colorPrimary" placeholder="#f59e0b" /></label>
+            <label class="input-wrapper"><span class="field-hint">Header colour</span><input v-model="edit.colorDark" placeholder="#1e293b" /></label>
+            <label class="input-wrapper"><span class="field-hint">Default deposit %</span><input type="number" v-model.number="edit.defaultDepositPct" /></label>
+            <label class="input-wrapper"><span class="field-hint">Google review link</span><input v-model="edit.googleReviewUrl" placeholder="https://g.page/r/..." /></label>
+            <label class="input-wrapper"><span class="field-hint">HomeStars profile link</span><input v-model="edit.homestarsUrl" /></label>
           </div>
-          <label class="adm-field">Default notes on new documents<textarea v-model="edit.defaultNotes" rows="2"></textarea></label>
+          <label class="input-wrapper"><span class="field-hint">Default notes on new documents</span><textarea v-model="edit.defaultNotes" rows="2"></textarea></label>
           <label class="adm-row" style="font-size: 14px"><input type="checkbox" v-model="edit.active" /> Active</label>
           <p class="muted" style="font-size: 12px">
             Prefixes: {{ Object.values(edit.prefixes || {}).join(" / ") }}. They are fixed once numbering is set up.
           </p>
           <button class="adm-btn primary" :disabled="busy" @click="saveBiz">Save {{ edit.name }}</button>
         </div>
-      </div>
+      </section>
 
       <!-- ===== Admins ===== -->
-      <div class="adm-card">
-        <h2>Admins</h2>
+      <section class="section-group">
+        <label class="section-label">Admins</label>
         <p class="muted" style="margin-top: 0">
           People who can sign in to this admin with Google. {{ OWNER_EMAIL }} (owner) always has access.
         </p>
@@ -96,11 +100,11 @@
           <input v-model="newAdmin" type="email" placeholder="partner@gmail.com" style="min-width: 240px" />
           <button class="adm-btn" :disabled="busy" @click="addAdmin">Add admin</button>
         </div>
-      </div>
+      </section>
 
       <!-- ===== Old public links ===== -->
-      <div class="adm-card">
-        <h2>Old public file links</h2>
+      <section class="section-group">
+        <label class="section-label">Old public file links</label>
         <p class="muted" style="margin-top: 0">
           Files used to get public download links ("…?alt=media&amp;token=…") that worked for anyone who had them.
           Revoking turns those links off. The files themselves are kept, and admins can still open them here.
@@ -116,7 +120,7 @@
           >.
           <span v-for="(n, f) in dryRun.byFolder" :key="f"> {{ f }}/: {{ n }}.</span>
         </div>
-      </div>
+      </section>
     </div>
   </div>
 </template>

@@ -4,12 +4,15 @@
 
 export const HST_RATE = 0.13; // Ontario HST
 
+// Values match what the original invoice creator saved in "paymentMethod"
+// ("Cash", "E-Transfer", "Credit Card", "Debit"), plus Cheque and Financing.
 export const PAYMENT_METHODS = [
-  { value: "cash", label: "Cash" },
-  { value: "etransfer", label: "E-Transfer" },
-  { value: "card", label: "Card (credit/debit)" },
-  { value: "cheque", label: "Cheque" },
-  { value: "financing", label: "Financing" },
+  { value: "Cash", label: "Cash" },
+  { value: "E-Transfer", label: "E-Transfer" },
+  { value: "Credit Card", label: "Credit Card" },
+  { value: "Debit", label: "Debit" },
+  { value: "Cheque", label: "Cheque" },
+  { value: "Financing", label: "Financing" },
 ];
 
 export const DOC_TYPES = {
@@ -87,30 +90,44 @@ export const STATUS_LABELS = {
   declined: "Declined",
   converted: "Converted to invoice",
   issued: "Issued",
+  unknown: "Not tracked (old)",
 };
 
-/** Read old (pre-phase-2) and new records the same way. */
+/**
+ * Read old (pre-phase-2) and new records the same way.
+ * Field names are the original ones: "discountValue" is the discount in
+ * dollars (old and new records), "storagePath" the PDF in Storage.
+ * Old records saved only items + discountValue (no totals, no HST flag, no
+ * payments), so their totals are recalculated assuming 13% HST and marked
+ * totalsEstimated; their payment status is unknown until the data cleanup.
+ */
 export function normalizeDoc(raw) {
   if (!raw) return null;
   const legacy = !raw.bizId;
-  const total = raw.total ?? raw.grandTotal ?? 0;
-  const out = {
-    ...raw,
-    legacy,
-    bizId: raw.bizId || "ygp",
-    total: round2(total),
-    hst: round2(raw.hst ?? raw.taxAmount ?? 0),
-    subtotal: round2(raw.subtotal ?? (raw.items || []).reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0)),
-    discount: round2(raw.discount ?? raw.discountValue ?? 0),
-  };
-  if (legacy) {
-    // Old invoices had one "deposit" field; old receipts were paid in full.
-    const paid = raw.type === "RECEIPT" ? out.total : Number(raw.deposit) || 0;
-    out.amountPaid = round2(paid);
-    out.creditTotal = 0;
-    const s = invoiceStatus({ total: out.total, amountPaid: paid });
-    out.balance = s.balance;
-    out.status = raw.type === "QUOTE" ? "open" : s.status;
+  const out = { ...raw, legacy, bizId: raw.bizId || "ygp", discount: round2(raw.discountValue ?? 0) };
+  if (!legacy) return out;
+
+  const savedTotal = raw.grandTotal ?? raw.total;
+  const t = computeTotals(raw.items || [], { discountType: "fixed", discountValue: raw.discountValue || 0, hstEnabled: raw.taxEnabled !== false });
+  out.subtotal = t.subtotal;
+  out.discount = t.discount;
+  out.hst = round2(raw.taxAmount ?? t.hst);
+  out.hstRate = t.hstRate;
+  out.total = round2(savedTotal ?? t.total);
+  out.totalsEstimated = savedTotal == null;
+  out.creditTotal = 0;
+  if (raw.type === "RECEIPT") {
+    out.amountPaid = out.total;
+    out.balance = 0;
+    out.status = "paid";
+  } else if (raw.type === "QUOTE") {
+    out.amountPaid = 0;
+    out.balance = 0;
+    out.status = "open";
+  } else {
+    out.amountPaid = round2(raw.deposit || 0);
+    out.balance = round2(out.total - out.amountPaid);
+    out.status = "unknown";
   }
   return out;
 }

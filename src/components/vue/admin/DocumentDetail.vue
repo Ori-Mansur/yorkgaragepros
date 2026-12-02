@@ -1,15 +1,15 @@
 <template>
-  <div class="adm-page">
-    <div class="adm-wrap">
+  <div class="invoice-container">
+    <div class="invoice-generator wide">
       <p><a href="/admin/dashboard/" class="muted">← All documents</a></p>
       <p v-if="error" class="adm-msg bad">{{ error }}</p>
       <p v-if="notice" class="adm-msg good">{{ notice }}</p>
       <p v-if="loading" class="muted">Loading…</p>
 
       <template v-if="d">
-        <div class="adm-row" style="justify-content: space-between; margin-bottom: 16px">
-          <div>
-            <h1>{{ title }} {{ d.number }}</h1>
+        <header class="header">
+          <div class="brand">
+            <h2>{{ title }} {{ d.number }}</h2>
             <div class="adm-row">
               <span class="badge" :class="d.status">{{ STATUS_LABELS[d.status] || d.status }}</span>
               <span v-if="d.legacy" class="badge legacy">old record (read-only until data cleanup)</span>
@@ -21,7 +21,7 @@
             <button class="adm-btn" @click="viewPdf(true)" :disabled="busy">Download</button>
             <button class="adm-btn primary" @click="openEmail(null)" :disabled="busy || d.legacy">Email</button>
           </div>
-        </div>
+        </header>
 
         <!-- links between documents -->
         <p v-if="links.length" class="adm-msg">
@@ -30,19 +30,23 @@
           >
         </p>
         <p v-if="d.status === 'void' && d.voidReason" class="adm-msg bad">Void: {{ d.voidReason }}</p>
+        <p v-if="d.totalsEstimated" class="adm-msg">
+          Old record: it saved only its line items, so the totals here are recalculated (13% HST assumed) and its payments
+          were not tracked. The data cleanup phase will confirm them.
+        </p>
 
-        <div class="adm-grid" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr))">
-          <div class="adm-card">
-            <h2>Customer</h2>
+        <div class="grid-layout" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-bottom: 30px">
+          <section class="section-group">
+            <label class="section-label">Customer</label>
             <dl class="adm-kv">
-              <dt>Name</dt><dd>{{ d.billTo.name || "—" }}</dd>
+              <dt>Name</dt><dd>{{ d.billTo.clientName || "—" }}</dd>
               <dt>Address</dt><dd>{{ d.billTo.address || "—" }}</dd>
               <dt>Phone</dt><dd>{{ d.billTo.phone || "—" }}</dd>
               <dt>Email</dt><dd>{{ d.billTo.email || "—" }}</dd>
             </dl>
-          </div>
-          <div class="adm-card">
-            <h2>Amounts</h2>
+          </section>
+          <section class="section-group">
+            <label class="section-label">Amounts</label>
             <dl class="adm-kv">
               <dt>Subtotal</dt><dd class="num">{{ money(d.subtotal) }}</dd>
               <template v-if="d.discount > 0"><dt>Discount</dt><dd class="num">-{{ money(d.discount) }}</dd></template>
@@ -60,12 +64,12 @@
                 <dd class="num"><strong>{{ money(Math.abs(d.balance)) }}</strong></dd>
               </template>
             </dl>
-          </div>
+          </section>
         </div>
 
         <!-- actions -->
-        <div class="adm-card" v-if="!d.legacy && d.status !== 'void'">
-          <h2>Actions</h2>
+        <section class="section-group">
+          <label class="section-label">Actions</label>
           <div class="adm-row">
             <button v-if="canPay" class="adm-btn primary" @click="openPayment">
               {{ d.type === "QUOTE" ? "Record deposit" : "Record payment" }}
@@ -81,11 +85,11 @@
             </template>
             <button class="adm-btn danger" @click="openVoid(null)">Void {{ title.toLowerCase() }}</button>
           </div>
-        </div>
+        </section>
 
         <!-- items -->
-        <div class="adm-card">
-          <h2>Line items</h2>
+        <section class="section-group">
+          <label class="section-label">Line items</label>
           <div class="adm-table-wrap">
             <table class="adm-table">
               <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th><th>HST</th></tr></thead>
@@ -101,11 +105,11 @@
             </table>
           </div>
           <p v-if="d.notes" class="muted" style="margin: 12px 0 0; white-space: pre-wrap">{{ d.notes }}</p>
-        </div>
+        </section>
 
         <!-- payments -->
-        <div class="adm-card" v-if="d.payments.length || canPay">
-          <h2>{{ d.type === "QUOTE" ? "Deposits" : "Payments" }}</h2>
+        <section class="section-group">
+          <label class="section-label">{{ d.type === "QUOTE" ? "Deposits" : "Payments" }}</label>
           <p v-if="!d.payments.length" class="muted">None yet.</p>
           <div class="adm-table-wrap" v-else>
             <table class="adm-table">
@@ -135,21 +139,21 @@
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
 
         <!-- credit notes -->
-        <div class="adm-card" v-if="d.creditNotes.length">
-          <h2>Credit notes</h2>
+        <section class="section-group">
+          <label class="section-label">Credit notes</label>
           <div v-for="c in d.creditNotes" :key="c.id">
             <a :href="`/admin/documents/${c.id}/`" style="color: #fcd34d">{{ c.number }}</a>
             {{ c.issueDate }} · {{ money(c.total) }}
             <span class="badge" :class="c.status">{{ STATUS_LABELS[c.status] }}</span>
           </div>
-        </div>
+        </section>
 
         <!-- email log -->
-        <div class="adm-card">
-          <h2>Sent</h2>
+        <section class="section-group">
+          <label class="section-label">Sent</label>
           <p v-if="!d.sends.length" class="muted">Not sent from the admin yet.</p>
           <div class="adm-table-wrap" v-else>
             <table class="adm-table">
@@ -171,11 +175,11 @@
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
 
         <!-- history -->
-        <div class="adm-card">
-          <h2>Edit history</h2>
+        <section class="section-group">
+          <label class="section-label">Edit history</label>
           <p v-if="!d.history.length" class="muted">
             {{ d.legacy ? "No history (created before edit tracking)." : "History appears a few seconds after each change." }}
           </p>
@@ -190,7 +194,7 @@
               </div>
             </div>
           </div>
-        </div>
+        </section>
       </template>
     </div>
 
@@ -200,13 +204,13 @@
         <h3>{{ d.type === "QUOTE" ? "Record deposit" : "Record payment" }} on {{ d.number }}</h3>
         <p class="muted" v-if="d.type === 'INVOICE'">Balance due: {{ money(d.balance) }}</p>
         <p class="muted" v-else-if="d.depositPct > 0">Requested deposit: {{ money(round2((d.total * d.depositPct) / 100)) }}</p>
-        <label class="adm-field">Date<input type="date" v-model="payDlg.date" /></label>
-        <label class="adm-field">Amount<input type="number" step="0.01" min="0" v-model.number="payDlg.amount" /></label>
-        <label class="adm-field">Method
-          <select v-model="payDlg.method"><option v-for="m in PAYMENT_METHODS" :key="m.value" :value="m.value">{{ m.label }}</option></select>
+        <label class="input-wrapper"><span class="field-hint">Date</span><input type="date" v-model="payDlg.date" /></label>
+        <label class="input-wrapper"><span class="field-hint">Amount</span><input type="number" step="0.01" min="0" v-model.number="payDlg.amount" /></label>
+        <label class="input-wrapper"><span class="field-hint">Method
+          </span><select v-model="payDlg.method"><option v-for="m in PAYMENT_METHODS" :key="m.value" :value="m.value">{{ m.label }}</option></select>
         </label>
-        <label class="adm-field">Tip (optional, not applied to the balance)<input type="number" step="0.01" min="0" v-model.number="payDlg.tip" /></label>
-        <label class="adm-field">Note (optional)<input v-model="payDlg.note" /></label>
+        <label class="input-wrapper"><span class="field-hint">Tip (optional, not applied to the balance)</span><input type="number" step="0.01" min="0" v-model.number="payDlg.tip" /></label>
+        <label class="input-wrapper"><span class="field-hint">Note (optional)</span><input v-model="payDlg.note" /></label>
         <p v-if="overpayBy > 0" class="adm-msg" :class="overpayBy > SMALL_OVERPAYMENT ? 'bad' : ''">
           This is {{ money(overpayBy) }} more than the balance. It will show as a credit owing to the customer.
           <template v-if="overpayBy > SMALL_OVERPAYMENT"> If part of it is a tip, put that in the Tip field instead.</template>
@@ -223,9 +227,9 @@
     <div v-if="mailDlg" class="adm-dialog" @click.self="mailDlg = null">
       <div class="adm-stack">
         <h3>Email {{ mailDlg.payment ? `receipt ${mailDlg.payment.receiptNumber}` : `${title.toLowerCase()} ${d.number}` }}</h3>
-        <label class="adm-field">To<input v-model="mailDlg.to" type="email" /></label>
-        <label class="adm-field">Subject<input v-model="mailDlg.subject" /></label>
-        <label class="adm-field">Message<textarea v-model="mailDlg.text" rows="9"></textarea></label>
+        <label class="input-wrapper"><span class="field-hint">To</span><input v-model="mailDlg.to" type="email" /></label>
+        <label class="input-wrapper"><span class="field-hint">Subject</span><input v-model="mailDlg.subject" /></label>
+        <label class="input-wrapper"><span class="field-hint">Message</span><textarea v-model="mailDlg.text" rows="9"></textarea></label>
         <p class="muted" style="font-size: 12px">
           Sent from yorkgaragepros@gmail.com as "{{ business?.name }}", replies to {{ business?.replyTo }}. The PDF is
           generated now, saved as a new version and attached.
@@ -243,7 +247,7 @@
       <div class="adm-stack">
         <h3>Void {{ voidDlg.payment ? `payment ${voidDlg.payment.receiptNumber}` : `${title.toLowerCase()} ${d.number}` }}</h3>
         <p class="muted">Nothing is deleted. It stays on record marked VOID, with your reason.</p>
-        <label class="adm-field">Reason (required)<input v-model="voidDlg.reason" /></label>
+        <label class="input-wrapper"><span class="field-hint">Reason (required)</span><input v-model="voidDlg.reason" /></label>
         <p v-if="dlgError" class="adm-msg bad">{{ dlgError }}</p>
         <div class="adm-row">
           <button class="adm-btn danger" @click="doVoid" :disabled="busy">Void</button>
@@ -391,7 +395,7 @@ function openPayment() {
       : d.value.depositPct > 0
         ? round2((d.value.total * d.value.depositPct) / 100)
         : 0;
-  payDlg.value = { date: todayISO(), amount: suggested, method: "etransfer", tip: 0, note: "" };
+  payDlg.value = { date: todayISO(), amount: suggested, method: "E-Transfer", tip: 0, note: "" };
 }
 async function savePayment() {
   if (overpayBy.value > SMALL_OVERPAYMENT && !confirm(`Record an overpayment of ${money(overpayBy.value)}?`)) return;
@@ -432,7 +436,7 @@ function openEmail(payment) {
     business: business.value,
     title: payment ? "Receipt" : title.value,
     number: payment ? payment.receiptNumber : x.number,
-    customerName: x.billTo.name,
+    customerName: x.billTo.clientName,
     balanceLine,
   });
   mailDlg.value = { payment, to: x.billTo.email || "", subject: t.subject, text: t.text };
@@ -458,7 +462,7 @@ async function sendEmail() {
       text: m.text,
       pdf,
       filename: `${number}.pdf`,
-      ref: { docId: d.value.id, paymentId: p ? p.id : null, number, pdfVersion: stored.version, pdfPath: stored.path },
+      ref: { docId: d.value.id, paymentId: p ? p.id : null, number, pdfVersion: stored.version, storagePath: stored.path },
     });
   }, `Email queued to ${m.to}. Delivery status updates below.`);
   if (ok) {

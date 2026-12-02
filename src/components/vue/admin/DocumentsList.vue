@@ -1,53 +1,53 @@
 <template>
-  <div class="adm-page">
-    <div class="adm-wrap">
-      <div class="adm-row" style="justify-content: space-between; margin-bottom: 16px">
-        <div>
-          <h1>Documents</h1>
-          <p class="adm-sub" style="margin: 0">Invoices, quotes, receipts and credit notes</p>
+  <div class="invoice-container">
+    <div class="invoice-generator wide">
+      <header class="header">
+        <div class="brand">
+          <h2>Documents</h2>
+          <span class="sub-brand">Invoices, quotes, receipts and credit notes</span>
         </div>
         <div class="adm-row">
           <a class="adm-btn" :href="`/admin/documents/new/?type=QUOTE&biz=${filters.biz || 'ygp'}`">+ Quote</a>
           <a class="adm-btn" :href="`/admin/documents/new/?type=INVOICE&biz=${filters.biz || 'ygp'}`">+ Invoice</a>
           <a class="adm-btn primary" :href="`/admin/documents/new/?type=RECEIPT&biz=${filters.biz || 'ygp'}`">+ Receipt</a>
         </div>
-      </div>
+      </header>
 
       <p v-if="error" class="adm-msg bad">{{ error }}</p>
 
-      <div class="adm-card">
-        <div class="adm-grid">
-          <label class="adm-field">Search
-            <input v-model="filters.q" placeholder="Number, name, phone, email, address" />
+      <section class="section-group">
+        <div class="grid-layout">
+          <label class="input-wrapper"><span class="field-hint">Search
+            </span><input v-model="filters.q" placeholder="Number, name, phone, email, address" />
           </label>
-          <label class="adm-field">Business
-            <select v-model="filters.biz">
+          <label class="input-wrapper"><span class="field-hint">Business
+            </span><select v-model="filters.biz">
               <option value="">All businesses</option>
               <option v-for="b in businessList" :key="b.id" :value="b.id">{{ b.name }}</option>
             </select>
           </label>
-          <label class="adm-field">Type
-            <select v-model="filters.type">
+          <label class="input-wrapper"><span class="field-hint">Type
+            </span><select v-model="filters.type">
               <option value="">All types</option>
               <option v-for="(label, key) in DOC_TYPES" :key="key" :value="key">{{ label }}</option>
             </select>
           </label>
-          <label class="adm-field">Status
-            <select v-model="filters.status">
+          <label class="input-wrapper"><span class="field-hint">Status
+            </span><select v-model="filters.status">
               <option value="">Any status</option>
               <option value="owing">Balance owing</option>
               <option v-for="(label, key) in STATUS_LABELS" :key="key" :value="key">{{ label }}</option>
             </select>
           </label>
         </div>
-      </div>
+      </section>
 
       <div class="adm-row" style="margin-bottom: 12px; gap: 20px">
         <span class="muted">{{ filtered.length }} shown</span>
         <span>Outstanding on shown invoices: <strong>{{ money(outstanding) }}</strong></span>
       </div>
 
-      <div class="adm-card" style="padding: 0">
+      <section class="section-group">
         <div class="adm-table-wrap">
           <table class="adm-table">
             <thead>
@@ -74,11 +74,11 @@
                 </td>
                 <td>{{ typeLabel(d) }}</td>
                 <td>
-                  {{ d.billTo?.name || "—" }}
+                  {{ d.billTo?.clientName || "—" }}
                   <div class="muted" style="font-size: 11px">{{ d.billTo?.phone }}</div>
                 </td>
                 <td style="white-space: nowrap">{{ d.issueDate }}</td>
-                <td class="num">{{ money(d.total) }}</td>
+                <td class="num">{{ d.totalsEstimated ? "≈ " : "" }}{{ money(d.total) }}</td>
                 <td class="num">{{ d.type === "CREDIT_NOTE" ? "" : money(d.amountPaid) }}</td>
                 <td class="num">{{ d.type === "INVOICE" || d.type === "RECEIPT" ? money(d.balance) : "" }}</td>
                 <td>
@@ -89,7 +89,7 @@
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
     </div>
   </div>
 </template>
@@ -130,10 +130,10 @@ const filtered = computed(() => {
     if (filters.biz && d.bizId !== filters.biz) return false;
     if (filters.type && d.type !== filters.type) return false;
     if (filters.status === "owing") {
-      if (!(d.type === "INVOICE" && d.status !== "void" && d.balance > 0.004)) return false;
+      if (!(d.type === "INVOICE" && !["void", "unknown"].includes(d.status) && d.balance > 0.004)) return false;
     } else if (filters.status && d.status !== filters.status) return false;
     if (!q) return true;
-    const hay = [d.number, d.billTo?.name, d.billTo?.phone, d.billTo?.email, d.billTo?.address, d.promoLabel]
+    const hay = [d.number, d.billTo?.clientName, d.billTo?.phone, d.billTo?.email, d.billTo?.address, d.promoLabel]
       .join(" ")
       .toLowerCase();
     return hay.includes(q);
@@ -143,7 +143,7 @@ const filtered = computed(() => {
 const outstanding = computed(() =>
   round2(
     filtered.value
-      .filter((d) => d.type === "INVOICE" && d.status !== "void" && d.balance > 0)
+      .filter((d) => d.type === "INVOICE" && !["void", "unknown"].includes(d.status) && d.balance > 0)
       .reduce((s, d) => s + d.balance, 0)
   )
 );
