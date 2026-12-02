@@ -22,6 +22,7 @@
         <span class="admin-brand">YGP Admin</span>
         <a href="/admin/dashboard/">Documents</a>
         <a href="/admin/documents/new/">+ New</a>
+        <a href="/admin/presets/">Presets</a>
         <a href="/admin/settings/">Settings</a>
         <span class="spacer"></span>
         <span class="admin-user">{{ user?.email }}</span>

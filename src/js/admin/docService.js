@@ -213,6 +213,8 @@ export async function createDocument(input) {
       quoteKind: type === "QUOTE" ? input.quoteKind || "firm" : null,
       depositPct: type === "QUOTE" || type === "INVOICE" ? Number(input.depositPct) || 0 : 0,
       items: cleanItems(totals.lines),
+      // Presets used on this document (lets Settings show where a preset was used).
+      presetIds: [...new Set(totals.lines.map((l) => l.presetId).filter(Boolean))],
       // discountValue = discount in dollars (same meaning as the original
       // invoice creator); discountType + discountInput = what was typed.
       discountType: input.discountType || "fixed",

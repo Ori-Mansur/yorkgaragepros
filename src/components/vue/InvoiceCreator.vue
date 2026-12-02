@@ -107,6 +107,20 @@
 
       <section class="section-group">
         <label class="section-label">Products / Services</label>
+        <div v-if="mode !== 'credit'" style="margin-bottom: 12px">
+          <select v-if="presetGroups.length" v-model="presetPick" @change="addPreset">
+            <option value="">+ Add from presets…</option>
+            <optgroup v-for="g in presetGroups" :key="g.value" :label="g.label">
+              <option v-for="pr in g.items" :key="pr.id" :value="pr.id">
+                {{ pr.name }} · {{ money(pr.price) }}{{ pr.isEmergencyRate ? " (after-hours)" : "" }}{{ pr.taxable === false ? " · no HST" : "" }}
+              </option>
+            </optgroup>
+          </select>
+          <p v-else class="hint">
+            No presets for {{ business?.name || "this business" }} yet.
+            <a :href="`/admin/presets/?biz=${form.bizId}`" style="color: #f59e0b">Add presets</a>
+          </p>
+        </div>
         <div v-for="(item, index) in form.items" :key="index" class="item-row">
           <input v-model="item.desc" placeholder="Description" class="item-desc" />
           <input v-model.number="item.qty" type="number" placeholder="Qty" class="item-qty" />
@@ -203,6 +217,7 @@ import {
   storePdf,
 } from "../../js/admin/docService.js";
 import { buildDocumentPdf, pdfBlob } from "../../js/admin/pdf.js";
+import { PRESET_CATEGORIES, loadPresets, presetToLine } from "../../js/admin/presets.js";
 import { computeTotals, money, PAYMENT_METHODS, round2, todayISO } from "../../js/admin/money.js";
 
 // --- mode from the URL: new | credit (?creditFor=id) | revise (?replaces=id)
@@ -256,13 +271,34 @@ const nextNumberLabel = computed(() => {
 });
 
 const addItem = () => form.items.push({ desc: "", qty: 1, price: 0, taxable: true });
+
+// --- preset services (per business); the line stays editable after it is added
+const presets = ref([]);
+const presetPick = ref("");
+const presetGroups = computed(() =>
+  PRESET_CATEGORIES.map((c) => ({
+    ...c,
+    items: presets.value.filter((p) => p.bizId === form.bizId && p.active !== false && p.category === c.value),
+  })).filter((g) => g.items.length)
+);
+function addPreset() {
+  const p = presets.value.find((x) => x.id === presetPick.value);
+  presetPick.value = "";
+  if (!p) return;
+  const line = presetToLine(p);
+  const last = form.items[form.items.length - 1];
+  // Fill an empty trailing line instead of adding a new one.
+  if (last && !String(last.desc || "").trim() && !(Number(last.price) > 0)) Object.assign(last, line);
+  else form.items.push(line);
+}
 const removeItem = (index) => form.items.length > 1 && form.items.splice(index, 1);
 
 onMounted(async () => {
   try {
-    const [biz, ctr] = await Promise.all([loadBusinesses(), loadCounters()]);
+    const [biz, ctr, pre] = await Promise.all([loadBusinesses(), loadCounters(), loadPresets().catch(() => [])]);
     businesses.value = biz;
     counters.value = ctr;
+    presets.value = pre;
     if (mode === "new" && biz[form.bizId]?.defaultNotes !== undefined) form.notes = biz[form.bizId].defaultNotes;
     if (mode !== "new") await loadSource(creditFor || replaces);
   } catch (e) {

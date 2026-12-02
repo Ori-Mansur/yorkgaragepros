@@ -120,7 +120,7 @@ service cloud.firestore {
     // protections above). New admin collections must be added here.
     match /{coll}/{id} {
       allow read, write: if isAdmin() && coll in [
-        'businesses', 'settings',
+        'businesses', 'settings', 'presets',
         'contacts', 'bookings', 'quote_requests', 'quote_request', 'partial_leads'
       ];
     }

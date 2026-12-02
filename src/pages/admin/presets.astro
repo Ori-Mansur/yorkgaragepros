@@ -1,0 +1,10 @@
+---
+// Preset services / products per business.
+import "../../styles/global.css";
+import AdminLayout from "../../layouts/AdminLayout.astro";
+import PresetsScreen from "../../components/vue/admin/PresetsScreen.vue";
+---
+
+<AdminLayout title="Presets">
+    <PresetsScreen client:only="vue" />
+</AdminLayout>
