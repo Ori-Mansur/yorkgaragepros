@@ -88,7 +88,6 @@ export async function saveLeadToFirestore(collectionName, formData, source) {
             userTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             timestamp: serverTimestamp()
         });
-        sendNotificationEmail(collectionName, formData)
 
         console.log(`Lead saved successfully in ${collectionName} with ID: ${docRef.id}`);
         return { success: true, id: docRef.id, error: null };
@@ -102,59 +101,7 @@ export async function saveLeadToFirestore(collectionName, formData, source) {
         };
     }
 }
-/**
- * Sends a notification email using the Firebase Trigger Email Extension.
- * This function creates a document in the 'mail' collection that the extension watches.
- * @param {string} subject - The subject line for the notification email.
- * @param {object} formData - The HTML body of the email.
- * @param {string[]} recipients - An array of email addresses to send the notification to (e.g., ["sales@yourdomain.com"]).
- * @returns {Promise<boolean>} True if the trigger document was successfully created.
- */
-export async function sendNotificationEmail(subject, formData, recipients = 'orimansur@gmail.com') {
-    if (!db) {
-        console.error("Firestore is not initialized for email sending.");
-        throw new Error("Firestore DB not initialized.");
-    }
-    const htmlContent = `
-            <div style="font-family: Arial, sans-serif; border: 1px solid #ddd; padding: 20px;">
-                <h2 style="color: #003366;">New Booking Inquiry for York Garage Pros</h2>
-                <p><strong>Action Required:</strong> Call this lead immediately!</p>
-                
-                <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
-                    <tr><td style="padding: 5px; background-color: #f9f9f9; width: 30%;">
-                    <strong>Name:</strong></td><td style="padding: 5px;">${formData.name}</td></tr>
-                    <tr><td style="padding: 5px; background-color: #f9f9f9;">
-                    <strong>Phone:</strong></td><td style="padding: 5px;"><a href="tel:${formData.phone}">${formData.phone}</a></td></tr>
-                    <tr><td style="padding: 5px; background-color: #f9f9f9;">
-                    <strong>Phone:</strong></td><td style="padding: 5px;"><a href="mailto:${formData.email}">${formData.email}</a></td></tr>
-                    <tr><td style="padding: 5px; background-color: #f9f9f9;">
-                    <strong>Service:</strong></td><td style="padding: 5px; font-weight: bold;">${formData.service}</td></tr>
-                    <tr><td style="padding: 5px; background-color: #f9f9f9;">
-                    <strong>Description:</strong></td><td style="padding: 5px;">${formData.notes}</td></tr>
-                </table>
-                
 
-            </div>
-        `;
-
-
-    try {
-        await addDoc(collection(db, "mail"), {
-            // The extension requires 'to', 'cc', or 'bcc' fields
-            to: recipients,
-
-            // The email content
-            message: {
-                subject: subject,
-                html: htmlContent,
-            }
-        });
-
-        console.log("Email notification trigger document successfully created in 'mail' collection.");
-        return true;
-
-    } catch (e) {
-        console.error("Error creating email trigger document: ", e);
-        throw new Error(`Failed to send email notification trigger: ${e.message}`);
-    }
-}
+// Owner lead-alert emails are now queued server-side by the Cloud Function
+// (functions/index.js) when the lead document is created. The browser can no
+// longer write to the "mail" collection.

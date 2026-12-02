@@ -16,8 +16,13 @@ const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { defineSecret } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const { initializeApp } = require("firebase-admin/app");
+const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 
 initializeApp();
+
+// Owner lead-alert email (queued in "mail" for the Trigger Email extension).
+// Moved here from the browser so the public can no longer write to "mail".
+const OWNER_EMAIL = "orimansur@gmail.com";
 
 const SMSGATE_USERNAME = defineSecret("SMSGATE_USERNAME");
 const SMSGATE_PASSWORD = defineSecret("SMSGATE_PASSWORD");
@@ -134,11 +139,66 @@ async function alertOwner(ctx, text) {
   }
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Same layout as the old browser-side sendNotificationEmail(), now escaped. */
+function buildOwnerEmailHtml(data) {
+  const row = (label, value) =>
+    `<tr><td style="padding: 5px; background-color: #f9f9f9; width: 30%;"><strong>${label}:</strong></td>` +
+    `<td style="padding: 5px;">${value}</td></tr>`;
+  const phone = escapeHtml(pick(data.phone));
+  const email = escapeHtml(pick(data.email));
+  return `
+    <div style="font-family: Arial, sans-serif; border: 1px solid #ddd; padding: 20px;">
+      <h2 style="color: #003366;">New Booking Inquiry for York Garage Pros</h2>
+      <p><strong>Action Required:</strong> Call this lead immediately!</p>
+      <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+        ${row("Name", escapeHtml(pick(data.name, data.fullName)))}
+        ${row("Phone", `<a href="tel:${phone}">${phone}</a>`)}
+        ${row("Email", `<a href="mailto:${email}">${email}</a>`)}
+        ${row("Service", `<strong>${escapeHtml(pick(data.service))}</strong>`)}
+        ${row("Description", escapeHtml(pick(data.notes, data.message)))}
+      </table>
+    </div>`;
+}
+
+/**
+ * Queue the owner's lead-alert email. The mail doc ID is derived from the lead,
+ * so a retried trigger can never queue the same email twice.
+ */
+async function queueOwnerEmail(collection, docId, data) {
+  const ctx = { collection, docId };
+  try {
+    await getFirestore()
+      .collection("mail")
+      .doc(`lead_${collection}_${docId}`)
+      .create({
+        to: OWNER_EMAIL,
+        message: { subject: collection, html: buildOwnerEmailHtml(data) },
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    logger.info("Owner email queued", ctx);
+  } catch (err) {
+    if (err.code === 6 /* ALREADY_EXISTS */) return;
+    logger.error("Owner email failed", { ...ctx, error: err.message });
+  }
+}
+
 async function handleNewLead(event, collection) {
   const snap = event.data;
   if (!snap) return;
   const data = snap.data() || {};
   const ctx = { collection, docId: event.params.docId };
+
+  // Owner email first (independent of texting; the old browser code always sent it).
+  await queueOwnerEmail(collection, event.params.docId, data);
 
   // At-least-once delivery: never text the same lead twice.
   if (typeof data.autoTextSent === "boolean" || typeof data.ownerAlertSent === "boolean") {
@@ -202,6 +262,20 @@ exports.autoTextQuoteRequests = trigger("quote_requests");
 exports.autoTextQuoteRequest = trigger("quote_request");
 exports.autoTextBookings = trigger("bookings");
 exports.autoTextContacts = trigger("contacts");
+
+// Partial (abandoned step-4) booking leads: owner email only, no texts.
+exports.emailPartialLeads = onDocumentCreated(
+  {
+    document: "partial_leads/{docId}",
+    region: "northamerica-northeast2",
+    retry: false,
+    maxInstances: 5,
+  },
+  (event) => {
+    if (!event.data) return;
+    return queueOwnerEmail("partial_leads", event.params.docId, event.data.data() || {});
+  }
+);
 
 // Exported for local testing.
 exports._test = { normalizePhone, serviceToWords, buildMessage, buildOwnerAlert, LINK_RE };

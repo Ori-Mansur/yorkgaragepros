@@ -1,0 +1,61 @@
+rules_version = '2';
+
+// York Garage Pros - Firestore security rules.
+//
+// Default: deny everything. Only signed-in admins can read or write admin data.
+// The public website can only CREATE lead documents (never read, edit or delete).
+//
+// Admins:
+//   - the owner account below (bootstrap, so the first sign-in works), and
+//   - anyone with a document at admins/{uid}  -> add a partner later from the
+//     admin panel or the Firebase console, no code change needed.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email == 'orimansur@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isOwner()
+        || (signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // A public lead submission: a plain new document with a sane number of fields.
+    function isLeadCreate() {
+      return request.resource.data.size() <= 60;
+    }
+
+    // ---- Admin list: a user may read their own entry (so the UI can tell
+    // whether they are an admin); only admins can change the list.
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow read, write: if isAdmin();
+    }
+
+    // ---- Public website lead forms: create only.
+    match /contacts/{id}       { allow create: if isLeadCreate(); }
+    match /bookings/{id}       { allow create: if isLeadCreate(); }
+    match /quote_requests/{id} { allow create: if isLeadCreate(); }
+    match /quote_request/{id}  { allow create: if isLeadCreate(); }
+    match /partial_leads/{id}  { allow create: if isLeadCreate(); }
+
+    // ---- Outgoing email queue (Trigger Email extension).
+    // Only Cloud Functions (Admin SDK, bypasses rules) and admins may queue mail.
+    // The public can no longer create mail documents (was an open email relay).
+    match /mail/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // ---- Everything else (documents, and all future admin collections): admins only.
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

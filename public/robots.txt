@@ -4,5 +4,6 @@ Allow: /
 Disallow: /booking
 Disallow: /thank-you
 Disallow: /admin
+Disallow: /d/
 
 Sitemap: https://yorkgaragepros.com/sitemap-index.xml

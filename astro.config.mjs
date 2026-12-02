@@ -32,7 +32,7 @@ export default defineConfig({
   integrations: [
      sitemap({
        filter: (page) => {
-       if (page.includes('/booking') || page.includes('/thank-you') || page.includes('/admin')) {
+       if (page.includes('/booking') || page.includes('/thank-you') || page.includes('/admin') || new URL(page).pathname.startsWith('/d/')) {
           return false;
         }
        if (unpublishedTownPaths.some((p) => new URL(page).pathname === p)) {
@@ -147,7 +147,7 @@ export default defineConfig({
 //   integrations: [
 //     sitemap({
 //       filter: (page) => {
-//         if (page.includes('/booking') || page.includes('/thank-you') || page.includes('/admin')) {
+//         if (page.includes('/booking') || page.includes('/thank-you') || page.includes('/admin') || new URL(page).pathname.startsWith('/d/')) {
 //           return false;
 //         }
 //         return true;

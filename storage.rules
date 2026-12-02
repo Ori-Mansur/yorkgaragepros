@@ -1,0 +1,42 @@
+rules_version = '2';
+
+// York Garage Pros - Cloud Storage security rules.
+//
+// Default: deny everything. Admin files (invoice PDFs, expense receipts, exports)
+// are readable/writable by signed-in admins only. Listing the bucket is admin-only.
+//
+// Admin = the owner account, or a user with a Firestore document at admins/{uid}
+// (same list as firestore.rules).
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email == 'orimansur@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isOwner()
+        || (request.auth != null
+            && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid)));
+    }
+
+    // Customer photos from the website booking / quote forms.
+    // Public may upload (images or PDF, max 5 MB) and fetch a single file by its
+    // exact, unguessable path (timestamp + random UUID) - needed for the form's
+    // getDownloadURL() call. Public listing is NOT allowed.
+    match /booking_photos/{batch}/{file} {
+      allow create: if request.resource.size < 5 * 1024 * 1024
+        && (request.resource.contentType.matches('image/.*')
+            || request.resource.contentType == 'application/pdf');
+      allow get: if true;
+      allow list, update, delete: if isAdmin();
+    }
+
+    // Everything else (documents/, receipts/, exports/ ...): admins only.
+    match /{allPaths=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
