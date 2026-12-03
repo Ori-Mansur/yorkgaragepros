@@ -1,0 +1,10 @@
+---
+// Accountant export (owner only): Excel, CSV, receipts ZIP, annual HST summary.
+import "../../../styles/global.css";
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminApp from "../../../components/vue/admin/AdminApp.vue";
+---
+
+<AdminLayout title="Accountant export">
+    <AdminApp client:only="vue" screen="export" />
+</AdminLayout>

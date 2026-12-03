@@ -50,6 +50,7 @@
         </template>
         <span class="spacer"></span>
         <a v-if="access.owner" href="/admin/overview/">Overview</a>
+        <a v-if="access.owner" href="/admin/overview/export/">Export</a>
         <a v-if="access.owner" href="/admin/settings/">Settings</a>
         <span class="admin-user">{{ user?.email }}</span>
         <button class="link-btn" @click="signOut">Sign out</button>

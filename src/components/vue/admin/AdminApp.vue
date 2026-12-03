@@ -34,13 +34,14 @@ const SCREENS = {
   subcontractors: () => import("./SubcontractorsPage.vue"),
   partners: () => import("./PartnersPage.vue"),
   warranty: () => import("./WarrantyPage.vue"),
+  export: () => import("./ExportPage.vue"),
   settings: () => import("./SettingsPage.vue"),
   overview: () => import("./OverviewPage.vue"),
   home: () => import("./AdminRedirect.vue"),
   redirect: () => import("./AdminRedirect.vue"),
 };
-const OWNER_ONLY = ["settings", "overview"];
-const TITLES = { settings: "Settings", overview: "Overview", home: "Admin", redirect: "Admin" };
+const OWNER_ONLY = ["settings", "overview", "export"];
+const TITLES = { settings: "Settings", overview: "Overview", export: "Accountant export", home: "Admin", redirect: "Admin" };
 
 const view = defineAsyncComponent(SCREENS[props.screen] || SCREENS.home);
 const ownerOnly = OWNER_ONLY.includes(props.screen);

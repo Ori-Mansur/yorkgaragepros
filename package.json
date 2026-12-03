@@ -19,6 +19,7 @@
     "astro": "^5.16.4",
     "astro-portabletext": "^0.12.0",
     "chart.js": "^4.5.1",
+    "fflate": "0.8.2",
     "firebase": "^12.6.0",
     "jspdf": "^3.0.4",
     "jspdf-autotable": "^5.0.2",

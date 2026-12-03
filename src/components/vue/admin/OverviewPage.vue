@@ -6,6 +6,7 @@
           <h2>Overview</h2>
           <span class="sub-brand">All businesses together and each on its own (one sole-proprietor tax return)</span>
         </div>
+        <a class="adm-btn primary" href="/admin/overview/export/">Accountant export</a>
       </header>
       <p v-if="error" class="adm-msg bad">{{ error }}</p>
 
