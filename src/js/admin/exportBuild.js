@@ -118,7 +118,7 @@ export function buildExport(data, { from, to, bizId = "" }) {
     if (d.type !== "INVOICE" || d.status === "void" || !d.issueDate || d.issueDate > to) continue;
     let paid;
     let note = "";
-    if (d.legacy) {
+    if (d.legacy || d.status === "unknown") {
       paid = num(d.amountPaid);
       note = "Old record: payments not tracked; check before relying on it";
     } else {
@@ -397,10 +397,17 @@ function buildChecks({ data, live, liveExp, jobs, expByJob, trips, from, to, biz
   for (const d of data.docs) if (bizOk(d.bizId) && d.number && d.type) put(d.bizId, d.type === "RECEIPT" ? "RECEIPT" : d.type, d.number);
   for (const p of data.payments) if (bizOk(p.bizId) && p.receiptNumber && p.kind !== "sale") put(p.bizId, "RECEIPT", p.receiptNumber);
   const gaps = [];
+  // Gaps explained in the business's numbering log (e.g. test numbers, drafts never issued).
+  const B = data.businesses || {};
+  const logged = (s, x) =>
+    (B[s.bizId]?.numberingGaps || []).some((g) => g.type === s.type && String(g.from).startsWith(s.prefix) && x >= Number(String(g.from).slice(s.prefix.length)) && x <= Number(String(g.to).slice(s.prefix.length)));
+  const explained = [];
+  for (const b of Object.values(B)) for (const g of b.numberingGaps || []) if (bizOk(b.id)) explained.push(`${b.name}: ${g.from === g.to ? g.from : `${g.from} to ${g.to}`} (${g.reason})`);
   for (const s of Object.values(seqs)) {
     const n = [...s.nums].sort((a, b) => a - b);
     const fmt = (x) => `${s.prefix}${String(x).padStart(s.width, "0")}`;
     for (let i = 1; i < n.length; i++) {
+      if (logged(s, n[i - 1] + 1) && logged(s, n[i] - 1)) continue;
       const missing = n[i] - n[i - 1] - 1;
       if (missing <= 0) continue;
       if (missing > 20) gaps.push(`${bname(s.bizId)}: jump from ${fmt(n[i - 1])} to ${fmt(n[i])} (${missing} numbers; old random numbering?)`);
@@ -408,6 +415,7 @@ function buildChecks({ data, live, liveExp, jobs, expByJob, trips, from, to, biz
     }
   }
   add("warn", "Gaps in document numbering", gaps, "Every number should exist (voided ones included). A gap can mean a missing record.");
+  add("info", "Numbering gaps explained in the numbering log", explained, "Numbers that were never issued, with the reason recorded at the time.");
 
   // Mileage
   add("warn", "Trips with no vehicle", trips.filter((t) => !t.voided && inR(t.date) && !t.vehicleId).map((t) => `${t.date} ${t.km} km ${t.purpose || ""} (${bname(t.bizId)})`));

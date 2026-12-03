@@ -49,4 +49,29 @@ const p = jobProfit({ doc: adjusted, costing: null, expenses: [] });
 eq(p.revenue, 433.63);
 ok("job profit uses revenue before booked HST");
 
+// ---- numbering log: logged gaps are explained, not warned about; other gaps still warn
+{
+  const inv = (num, id) => ({ id, bizId: "cm", type: "INVOICE", number: num, issueDate: "2026-09-10", status: "paid", total: 1, hst: 0, amountPaid: 1, billTo: { clientName: "C", address: "a" } });
+  const biz = { cm: { ...businesses.cm, numberingGaps: [{ type: "INVOICE", from: "0000001", to: "0000005", reason: "tests" }, { type: "INVOICE", from: "0000043", to: "0000043", reason: "draft" }] } };
+  const docs = [inv("0000006", "a"), inv("0000042", "b"), inv("0000044", "c"), inv("0000046", "d")];
+  for (let k = 7; k < 42; k++) docs.push(inv(String(k).padStart(7, "0"), `x${k}`));
+  const o = buildExport({ ...data, businesses: biz, docs }, { from: "2026-01-01", to: "2026-12-31" });
+  const warn = o.checks.find((c) => c.title === "Gaps in document numbering");
+  eq(warn.items.length, 1);
+  assert.match(warn.items[0], /0000045/);
+  const info = o.checks.find((c) => c.title === "Numbering gaps explained in the numbering log");
+  eq(info.items.length, 2);
+  ok("numbering log: 0000043 explained; an unlogged gap (0000045) still warns");
+}
+
+// ---- converted old invoice whose payment was never recorded: receivable with a note, not "outstanding" on Overview
+{
+  const old = { id: "o1", bizId: "cm", type: "INVOICE", number: "INV-1002", issueDate: "2026-01-25", status: "unknown", total: 350, hst: 0, amountPaid: 0, balance: 350, billTo: { clientName: "J" } };
+  const o = buildExport({ ...data, docs: [old] }, { from: "2026-01-01", to: "2026-12-31" });
+  const rec = o.tabs.find((t) => t.name === "Receivables").rows.filter((r) => !r.__bold);
+  eq(rec.length, 1);
+  assert.match(rec[0].note, /payments not tracked/);
+  ok("old invoice with no recorded payment: receivable flagged 'payments not tracked'");
+}
+
 console.log(`\nall ${n} migration checks passed`);
