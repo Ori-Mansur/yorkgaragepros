@@ -33,7 +33,7 @@
           <template v-if="features.doorPackages">Doors use the rule (cost + {{ money(pricing?.doorMarkup || 0) }}, rounded up to {{ money(pricing?.roundTo || 0) }}, minus delivery/removal); options keep their current markup.</template>
         </p>
         <div class="adm-table-wrap">
-          <table class="adm-table">
+          <table class="adm-table cards">
             <thead>
               <tr>
                 <th>Item</th>
@@ -47,14 +47,14 @@
             <tbody>
               <tr v-if="!costRows.length"><td colspan="6" class="muted">No supplier items yet.</td></tr>
               <tr v-for="r in costRows" :key="r.p.id">
-                <td>
+                <td data-label="Item">
                   <strong>{{ r.p.name }}</strong>
                   <div class="muted" style="font-size: 11px">{{ categoryLabel(r.p.category) }}{{ r.p.active === false ? " · inactive" : "" }}</div>
                 </td>
-                <td class="num"><input type="number" step="0.01" min="0" v-model="drafts[r.p.id]" style="width: 100px" placeholder="—" /></td>
-                <td class="muted" style="white-space: nowrap">{{ r.p.costUpdatedAtISO ? r.p.costUpdatedAtISO.slice(0, 10) : "—" }}</td>
-                <td class="num">{{ r.p.kind === "bySize" ? "by size" : r.p.price == null ? "—" : money(r.p.price) }}</td>
-                <td class="num">
+                <td data-label="Cost (pre-tax)" class="num"><input type="number" step="0.01" min="0" v-model="drafts[r.p.id]" style="width: 100px" placeholder="—" /></td>
+                <td data-label="Cost updated" class="muted" style="white-space: nowrap">{{ r.p.costUpdatedAtISO ? r.p.costUpdatedAtISO.slice(0, 10) : "—" }}</td>
+                <td data-label="Selling price" class="num">{{ r.p.kind === "bySize" ? "by size" : r.p.price == null ? "—" : money(r.p.price) }}</td>
+                <td data-label="By the rule" class="num">
                   <template v-if="r.suggested != null">
                     <span :style="r.suggested !== r.p.price ? 'color:#fcd34d;font-weight:700' : ''">{{ money(r.suggested) }}</span>
                   </template>
@@ -78,7 +78,7 @@
       <section class="section-group" v-if="bySize.length">
         <label class="section-label">Price by door size</label>
         <div class="adm-table-wrap">
-          <table class="adm-table">
+          <table class="adm-table cards">
             <thead>
               <tr>
                 <th>Door size</th>
@@ -87,8 +87,8 @@
             </thead>
             <tbody>
               <tr v-for="size in sizes" :key="size">
-                <td>{{ size }}</td>
-                <td v-for="p in bySize" :key="p.id" class="num">
+                <td><strong>{{ size }}</strong></td>
+                <td v-for="p in bySize" :key="p.id" class="num" :data-label="p.name">
                   <input type="number" step="0.01" min="0" v-model="sizeDrafts[p.id][size]" placeholder="—" style="width: 90px" />
                 </td>
               </tr>

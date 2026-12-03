@@ -45,6 +45,12 @@ export function blankBusiness() {
     emailFromName: "",
     receiptsInbox: "", // inbox / Gmail label to watch for supplier receipts (later)
     leadSources: ["Google", "HomeStars", "Yelp", "Referral", "Website", "Flyer promo", "Other"],
+    // Bookkeeping: expense categories (empty = CRA T2125 starting list),
+    // warranty length for new jobs, partners on profit share.
+    expenseCategories: [],
+    warrantyMonths: 12,
+    warrantyText: "1 year parts and labour",
+    partners: [], // [{ name, defaultPct }]
     defaultNotes: "",
     defaultDepositPct: 0,
     prefixes: { INVOICE: "INV", QUOTE: "QTE", RECEIPT: "RCP", CREDIT_NOTE: "CN" },

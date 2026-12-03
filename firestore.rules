@@ -197,6 +197,27 @@ service cloud.firestore {
       allow read: if canBiz(bizOf(resource.data)) || seesAll();
     }
 
+    // ---- Bookkeeping records, per business: expenses (receipts in Storage
+    // under docs/{bizId}/receipts/), mileage logbook, subcontractors, partner
+    // payouts. Never deleted (void instead); the business never changes.
+    match /{coll}/{id} {
+      allow read: if coll in ['expenses', 'mileage', 'subcontractors', 'partnerPayouts']
+        && canBiz(bizOf(resource.data));
+      allow create: if coll in ['expenses', 'mileage', 'subcontractors', 'partnerPayouts']
+        && canBiz(bizOf(request.resource.data)) && stamped();
+      allow update: if coll in ['expenses', 'mileage', 'subcontractors', 'partnerPayouts']
+        && canBiz(bizOf(resource.data)) && stamped()
+        && bizOf(request.resource.data) == bizOf(resource.data);
+    }
+
+    // ---- Odometer readings per business-year: mileageYears/{bizId}_{year}.
+    match /mileageYears/{id} {
+      allow read: if canBiz(id.split('_')[0]);
+      allow create, update: if canBiz(id.split('_')[0]) && stamped()
+        && bizOf(request.resource.data) == id.split('_')[0];
+      allow delete: if false;
+    }
+
     // ---- Settings migrations (backup of what was changed): owner only.
     match /migrations/{id} {
       allow read, create: if isOwner();

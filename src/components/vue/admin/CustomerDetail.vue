@@ -100,16 +100,16 @@
           </label>
           <p v-if="!g.docs.length" class="muted">No documents yet.</p>
           <div class="adm-table-wrap" v-else>
-            <table class="adm-table">
+            <table class="adm-table cards">
               <thead><tr><th>Number</th><th>Type</th><th>Date</th><th class="num">Total</th><th class="num">Balance</th><th>Status</th></tr></thead>
               <tbody>
                 <tr v-for="d in g.docs" :key="d.id" class="click" @click="go(g.business, d.id)">
-                  <td><strong>{{ d.number }}</strong></td>
-                  <td>{{ DOC_TYPES[d.type] || d.type }}</td>
-                  <td>{{ d.issueDate }}</td>
-                  <td class="num">{{ d.totalsEstimated ? "≈ " : "" }}{{ money(d.total) }}</td>
-                  <td class="num">{{ d.type === "INVOICE" ? money(d.balance) : "" }}</td>
-                  <td><span class="badge" :class="d.status">{{ STATUS_LABELS[d.status] || d.status }}</span></td>
+                  <td data-label="Number"><strong>{{ d.number }}</strong></td>
+                  <td data-label="Type">{{ DOC_TYPES[d.type] || d.type }}</td>
+                  <td data-label="Date">{{ d.issueDate }}</td>
+                  <td data-label="Total" class="num">{{ d.totalsEstimated ? "≈ " : "" }}{{ money(d.total) }}</td>
+                  <td data-label="Balance" class="num">{{ d.type === "INVOICE" ? money(d.balance) : "" }}</td>
+                  <td data-label="Status"><span class="badge" :class="d.status">{{ STATUS_LABELS[d.status] || d.status }}</span></td>
                 </tr>
               </tbody>
             </table>

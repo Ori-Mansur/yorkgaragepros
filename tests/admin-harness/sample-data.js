@@ -1,0 +1,59 @@
+// Sample data for the local admin test harness (made-up, never deployed).
+const Y = new Date().getFullYear();
+const d = (m, day) => `${Y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+const ts = { toMillis: () => Date.now(), toDate: () => new Date() };
+const bill = (bizId, clientName, phone, address) => ({ bizId, clientName, phone, email: `${clientName.split(" ")[0].toLowerCase()}@example.com`, address, postalCode: "L3X 1A1" });
+const items = (desc, price) => [{ desc, qty: 1, price, taxable: true }];
+
+const docs = {
+  "documents/inv1": { bizId: "ygp", type: "INVOICE", number: "INV-1043", status: "partially_paid", issueDate: d(3, 12), items: items("16x8 garage door, installed", 2050), subtotal: 2050, hst: 266.5, total: 2316.5, amountPaid: 900, creditTotal: 0, balance: 1416.5, discountValue: 0, customerId: "c1", installDate: d(3, 20), warrantyEndDate: d(12, 20), createdAt: ts },
+  "documents/inv1/private/billTo": bill("ygp", "Matthew Smith-Johnston", "(905) 555-1234", "1234 Long Street Name Boulevard, Newmarket, ON L3X 1A1"),
+  "documents/inv1/private/costing": { bizId: "ygp", leadSource: "HomeStars", leadCost: 50, leadPlatformId: "HS-889123", jobCosts: [{ label: "Trailer / delivery", amount: 50, per: "job" }], lines: [{ cost: 1420, kind: "door" }], partner: { name: "Alex Partner", pct: 50 }, summary: { goodsCost: 1420, jobCostTotal: 60, profit: 520, leadCost: 50 } },
+  "documents/rcp1": { bizId: "ygp", type: "RECEIPT", number: "RCP-1101", status: "paid", issueDate: d(5, 2), items: items("Torsion spring replacement", 325), subtotal: 325, hst: 42.25, total: 367.25, amountPaid: 367.25, balance: 0, discountValue: 0, paymentMethod: "E-Transfer", installDate: d(5, 2), warrantyEndDate: d(12, 31), createdAt: ts },
+  "documents/rcp1/private/billTo": bill("ygp", "Jane Doe", "(416) 555-0000", "9 Oak Ave, Aurora, ON L4G 1A1"),
+  "documents/qte1": { bizId: "ygp", type: "QUOTE", number: "QTE-1050", status: "open", quoteKind: "estimate", issueDate: d(6, 1), items: items("9x7 garage door, installed", 1350), subtotal: 1350, hst: 175.5, total: 1525.5, amountPaid: 0, depositPct: 40, discountValue: 0, createdAt: ts },
+  "documents/qte1/private/billTo": bill("ygp", "Priya Raman", "(647) 555-7777", "77 Maple Cres, Richmond Hill, ON L4C 1A1"),
+  "documents/cm1": { bizId: "carmatcher", type: "INVOICE", number: "0000047", status: "unpaid", issueDate: d(4, 9), items: items("Front brake pads - 2014 Honda Civic (Part # BP-123)", 180), subtotal: 180, hst: 23.4, total: 203.4, amountPaid: 0, balance: 203.4, discountValue: 0, vehicle: { description: "2014 Honda Civic", vin: "2HGFB2F50EH000000", odometer: "142000" }, createdAt: ts },
+  "documents/cm1/private/billTo": bill("carmatcher", "Kevin Liu", "(905) 555-4444", "5 King St, Markham, ON L3R 1A1"),
+};
+
+export const SAMPLE = {
+  "admins/partner@example.com": { allBusinesses: false, businesses: ["ygp"] },
+  "businesses/ygp": {
+    name: "York Garage Pros", legalName: "York Garage Pros", slug: "ygp", hstNumber: "72148 0762 RT0001", phone: "(905) 960-9947", email: "info@example.com",
+    replyTo: "owner@example.com", emailFromAddress: "owner@example.com", emailFromName: "York Garage Pros", website: "yorkgaragepros.com", address: "Newmarket, ON",
+    colorPrimary: "#f59e0b", colorDark: "#1e293b", prefixes: { INVOICE: "INV", QUOTE: "QTE", RECEIPT: "RCP", CREDIT_NOTE: "CN" }, numberPad: { INVOICE: 0, QUOTE: 0, RECEIPT: 0, CREDIT_NOTE: 0 },
+    features: { doorPackages: true, perDoorProfitWarning: true }, ownsLegacyRecords: true, active: true, sort: 1, defaultNotes: "1-year warranty on parts and labour", defaultDepositPct: 40,
+    warrantyMonths: 12, warrantyText: "1 year parts and labour", partners: [{ name: "Alex Partner", defaultPct: 50 }],
+  },
+  "businesses/carmatcher": {
+    name: "The Car Matcher", legalName: "The Car Matcher", slug: "carmatcher", hstNumber: "72148 0762 RT0001", replyTo: "owner@example.com", emailFromAddress: "owner@example.com",
+    colorPrimary: "#2563eb", colorDark: "#0f172a", prefixes: { INVOICE: "", QUOTE: "", RECEIPT: "", CREDIT_NOTE: "" }, numberPad: { INVOICE: 7, QUOTE: 7, RECEIPT: 7, CREDIT_NOTE: 7 },
+    features: { vehicleFields: true, customParts: true, oilChange: true, labour: true }, ownsLegacyRecords: false, active: true, sort: 2, partners: [],
+  },
+  "settings/pricing_ygp": { bizId: "ygp", supplier: "Supplier", doorMarkup: 750, roundTo: 50, maxDoorWidthFt: 19.5, profitFloorPerDoor: 500, doorLineTemplate: "{size} garage door, installed", includedLines: ["Insulation", "Hardware kit"], delivery: { desc: "Delivery and removal of old door", price: 150 }, jobCosts: [{ label: "Trailer / delivery", amount: 50, per: "job" }, { label: "Disposal", amount: 10, per: "door" }], leadCosts: { HomeStars: 50 } },
+  "settings/pricing_carmatcher": { bizId: "carmatcher", partsMarkup: { type: "percent", value: 30 }, partsRoundTo: 1, labourRate: 90, oil: { supplier: "Costco", oilCost: 38.99, filterCost: 20, markup: 40, roundTo: 5, ecoFee: 1.2 }, jobCosts: [] },
+  "settings/email": { smtpAccount: "owner@example.com" },
+  "counters/ygp_INVOICE": { bizId: "ygp", type: "INVOICE", prefix: "INV", pad: 0, next: 1044 },
+  "counters/ygp_RECEIPT": { bizId: "ygp", type: "RECEIPT", prefix: "RCP", pad: 0, next: 1102 },
+  "presets/ygp-door-16x8": { bizId: "ygp", kind: "door", size: "16x8", name: "16x8 garage door package", price: 2050, cost: 1420, supplier: "Supplier", costUpdatedAtISO: `${Y}-01-05T00:00:00Z`, taxable: true, category: "door", active: true },
+  "presets/ygp-option-window": { bizId: "ygp", kind: "item", name: "14x40 window", description: "14x40 window (any glass type, inserts included)", price: 100, cost: 95, taxable: true, category: "option", active: true },
+  "presets/ygp-repair-spring": { bizId: "ygp", kind: "item", name: "Spring replacement", price: 325, cost: null, taxable: true, category: "repair", active: true },
+  ...docs,
+  "payments/p1": { bizId: "ygp", kind: "payment", docId: "inv1", invoiceId: "inv1", docNumber: "INV-1043", receiptNumber: "RCP-1100", date: d(3, 12), amount: 900, tip: 0, method: "E-Transfer", note: "Deposit", voided: false, paidToDate: 900, balanceAfter: 1416.5 },
+  "payments/p2": { bizId: "ygp", kind: "sale", docId: "rcp1", invoiceId: "rcp1", docNumber: "RCP-1101", receiptNumber: "RCP-1101", date: d(5, 2), amount: 367.25, tip: 0, method: "E-Transfer", voided: false },
+  "customers/c1": { clientName: "Matthew Smith-Johnston", phone: "(905) 555-1234", email: "matthew@example.com", address: "1234 Long Street Name Boulevard, Newmarket, ON L3X 1A1", postalCode: "L3X 1A1", phoneKey: "9055551234", emailKey: "matthew@example.com", addressKey: "1234 long street name boulevard", bizIds: ["ygp"], mergedInto: null, notes: "Gate code 1234" },
+  "customers/c1/byBusiness/ygp": { bizId: "ygp", customerId: "c1", docIds: ["inv1"], lastPurchaseDate: d(3, 12), leadSource: "HomeStars", leadPlatformId: "HS-889123", review: { requested: true, requestedAt: d(3, 21), requestedVia: "Text" }, consent: { type: "none" }, smsOptIn: true },
+  "customers/c2": { clientName: "Jane Doe", phone: "(416) 555-0000", email: "jane@example.com", address: "9 Oak Ave, Aurora, ON L4G 1A1", postalCode: "L4G 1A1", phoneKey: "4165550000", bizIds: ["ygp"], mergedInto: null },
+  "customers/c2/byBusiness/ygp": { bizId: "ygp", customerId: "c2", docIds: ["rcp1"], lastPurchaseDate: d(5, 2), leadSource: "Google", review: { left: true, platform: "Google", leftAt: d(5, 4) }, consent: { type: "express", expressAt: d(5, 2), expressHow: "Form" } },
+  "expenses/e1": { bizId: "ygp", date: d(3, 10), vendor: "Supplier Door Co. Distribution Centre", subtotal: 1450, hst: 188.5, total: 1638.5, category: "Purchases / materials (cost of goods sold)", categoryCode: "8320", paymentMethod: "Credit Card", jobId: "inv1", jobNumber: "INV-1043", businessPct: 100, voided: false, receiptPath: "docs/ygp/receipts/e1/r.jpg" },
+  "expenses/e2": { bizId: "ygp", date: d(4, 2), vendor: "Home Depot", subtotal: 200, hst: 26, total: 226, category: "Tools and equipment (capital cost allowance)", categoryCode: "9936", paymentMethod: "Debit", jobId: null, businessPct: 60, note: "Drill + personal items", voided: false },
+  "expenses/e3": { bizId: "ygp", date: d(3, 14), vendor: "Joe Helper", subtotal: 550, hst: 0, total: 550, category: "Subcontracts", categoryCode: "8360", jobId: "inv1", jobNumber: "INV-1043", subcontractorId: "s1", subcontractorName: "Joe Helper", businessPct: 100, voided: false },
+  "expenses/e4": { bizId: "carmatcher", date: d(4, 8), vendor: "RockAuto", subtotal: 120, hst: 15.6, total: 135.6, category: "Purchases / materials (cost of goods sold)", jobId: "cm1", jobNumber: "0000047", businessPct: 100, voided: false },
+  "mileage/m1": { bizId: "ygp", date: d(3, 20), from: "Home", to: "1234 Long Street Name Boulevard, Newmarket", km: 42.5, purpose: "Install 16x8 door", jobId: "inv1", jobNumber: "INV-1043", isBusiness: true, voided: false },
+  "mileage/m2": { bizId: "ygp", date: d(4, 2), from: "Home", to: "Home Depot", km: 18, purpose: "Supplier run", jobId: null, isBusiness: true, voided: false },
+  [`mileageYears/ygp_${Y}`]: { bizId: "ygp", year: Y, startOdometer: 50000, endOdometer: 70000, estimateRate: 0.72 },
+  "subcontractors/s1": { bizId: "ygp", name: "Joe Helper", businessNumber: "123456789RT0001", phone: "(905) 555-2222", email: "joe@example.com", address: "1 Helper Rd, Newmarket", active: true },
+  "partnerPayouts/po1": { bizId: "ygp", partnerName: "Alex Partner", date: d(4, 1), amount: 100, method: "E-Transfer", jobId: "inv1", jobNumber: "INV-1043", note: "", voided: false },
+  "auditLog/a1": { bizId: "ygp", relatedDocId: "inv1", collection: "documents", action: "update", byEmail: "orimansur@gmail.com", eventTime: `${Y}-03-12T10:00:00Z`, changes: { status: { from: "unpaid", to: "partially_paid" } } },
+};

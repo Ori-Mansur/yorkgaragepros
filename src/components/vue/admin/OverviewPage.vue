@@ -33,7 +33,7 @@
         <section class="section-group">
           <label class="section-label">{{ from }} to {{ to }}</label>
           <div class="adm-table-wrap">
-            <table class="adm-table">
+            <table class="adm-table cards">
               <thead>
                 <tr>
                   <th></th>
@@ -42,21 +42,24 @@
               </thead>
               <tbody>
                 <tr v-for="r in ROWS" :key="r.key">
-                  <td>{{ r.label }}</td>
-                  <td v-for="c in columns" :key="c.id" class="num" :class="{ muted: r.pending }">
-                    {{ r.pending ? "not tracked yet" : money(totals[c.id]?.[r.key] || 0) }}
+                  <td><strong>{{ r.label }}</strong></td>
+                  <td v-for="c in columns" :key="c.id" class="num" :class="{ muted: r.pending }" :data-label="c.name">
+                    {{ r.pending ? "not tracked yet" : r.km ? `${Number(totals[c.id]?.[r.key] || 0).toLocaleString("en-CA")} km` : money(totals[c.id]?.[r.key] || 0) }}
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <p class="muted" style="font-size: 12px">Expenses, HST paid (input tax credits) and mileage fill in once those phases are built. Net profit is before expenses until then.</p>
+          <p class="muted" style="font-size: 12px">
+            Expenses and HST paid count only the business part of each receipt (void ones excluded). Net profit = revenue before HST minus
+            expenses; partner payouts are shown separately for your accountant. Mileage is business km from each logbook.
+          </p>
         </section>
 
         <section class="section-group">
           <label class="section-label">By month · {{ scope ? businesses[scope]?.name : "all businesses" }}</label>
           <div class="adm-table-wrap">
-            <table class="adm-table">
+            <table class="adm-table cards">
               <thead>
                 <tr>
                   <th>Month</th>
@@ -71,24 +74,24 @@
               </thead>
               <tbody>
                 <tr v-for="m in months" :key="m.key">
-                  <td>{{ m.label }}</td>
-                  <td class="num">{{ money(m.revenue) }}</td>
-                  <td class="num">{{ money(m.hst) }}</td>
-                  <td class="num">{{ money(m.received) }}</td>
-                  <td class="num muted">—</td>
-                  <td class="num muted">—</td>
-                  <td class="num">{{ money(m.revenue) }}</td>
-                  <td class="num muted">—</td>
+                  <td data-label="Month">{{ m.label }}</td>
+                  <td data-label="Revenue (before HST)" class="num">{{ money(m.revenue) }}</td>
+                  <td data-label="HST collected" class="num">{{ money(m.hst) }}</td>
+                  <td data-label="Payments received" class="num">{{ money(m.received) }}</td>
+                  <td data-label="Expenses" class="num">{{ money(m.expenses) }}</td>
+                  <td data-label="HST paid" class="num">{{ money(m.hstPaid) }}</td>
+                  <td data-label="Net profit" class="num">{{ money(m.revenue - m.expenses) }}</td>
+                  <td data-label="Mileage" class="num">{{ m.km.toLocaleString("en-CA") }} km</td>
                 </tr>
                 <tr>
-                  <td><strong>Total</strong></td>
-                  <td class="num"><strong>{{ money(monthTotal.revenue) }}</strong></td>
-                  <td class="num"><strong>{{ money(monthTotal.hst) }}</strong></td>
-                  <td class="num"><strong>{{ money(monthTotal.received) }}</strong></td>
-                  <td class="num muted">—</td>
-                  <td class="num muted">—</td>
-                  <td class="num"><strong>{{ money(monthTotal.revenue) }}</strong></td>
-                  <td class="num muted">—</td>
+                  <td data-label="Month"><strong>Total</strong></td>
+                  <td data-label="Revenue (before HST)" class="num"><strong>{{ money(monthTotal.revenue) }}</strong></td>
+                  <td data-label="HST collected" class="num"><strong>{{ money(monthTotal.hst) }}</strong></td>
+                  <td data-label="Payments received" class="num"><strong>{{ money(monthTotal.received) }}</strong></td>
+                  <td data-label="Expenses" class="num"><strong>{{ money(monthTotal.expenses) }}</strong></td>
+                  <td data-label="HST paid" class="num"><strong>{{ money(monthTotal.hstPaid) }}</strong></td>
+                  <td data-label="Net profit" class="num"><strong>{{ money(monthTotal.revenue - monthTotal.expenses) }}</strong></td>
+                  <td data-label="Mileage" class="num"><strong>{{ monthTotal.km.toLocaleString("en-CA") }} km</strong></td>
                 </tr>
               </tbody>
             </table>
@@ -103,6 +106,7 @@
 import { computed, inject, onMounted, ref } from "vue";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../../js/firebase.js";
+import { businessPart } from "../../../js/admin/bookkeeping.js";
 import { sortedBusinesses } from "../../../js/admin/businesses.js";
 import { money, normalizeDoc, round2 } from "../../../js/admin/money.js";
 
@@ -114,6 +118,9 @@ const to = ref(`${year}-12-31`);
 const scope = ref("");
 const docs = ref([]);
 const payments = ref([]);
+const expenses = ref([]);
+const trips = ref([]);
+const payouts = ref([]);
 const loading = ref(true);
 const error = ref("");
 
@@ -122,11 +129,12 @@ const ROWS = [
   { key: "hst", label: "HST collected" },
   { key: "received", label: "Payments received" },
   { key: "tips", label: "Tips received" },
-  { key: "expenses", label: "Expenses", pending: true },
-  { key: "hstPaid", label: "HST paid on expenses", pending: true },
-  { key: "net", label: "Net profit (before expenses)" },
+  { key: "expenses", label: "Expenses (before HST)" },
+  { key: "hstPaid", label: "HST paid on expenses (ITCs)" },
+  { key: "net", label: "Net profit" },
+  { key: "partnerPayouts", label: "Partner payouts" },
   { key: "outstanding", label: "Outstanding (today)" },
-  { key: "mileage", label: "Mileage (km)", pending: true },
+  { key: "mileage", label: "Mileage (business km)", km: true },
 ];
 
 const columns = computed(() => [{ id: "__all", name: "All businesses" }, ...list.value]);
@@ -157,7 +165,15 @@ const totals = computed(() => {
   for (const d of docs.value) {
     if (d.type === "INVOICE" && !["void", "unknown"].includes(d.status) && d.balance > 0) add(d.bizId, "outstanding", d.balance);
   }
-  for (const id of Object.keys(out)) out[id].net = out[id].revenue || 0;
+  for (const e of expenses.value) {
+    if (e.voided || !inRange(e.date)) continue;
+    const b = businessPart(e);
+    add(e.bizId, "expenses", b.subtotal);
+    add(e.bizId, "hstPaid", b.hst);
+  }
+  for (const t of trips.value) if (!t.voided && t.isBusiness !== false && inRange(t.date)) add(t.bizId, "mileage", Number(t.km) || 0);
+  for (const p of payouts.value) if (!p.voided && inRange(p.date)) add(p.bizId, "partnerPayouts", Number(p.amount) || 0);
+  for (const id of Object.keys(out)) out[id].net = round2((out[id].revenue || 0) - (out[id].expenses || 0));
   return out;
 });
 
@@ -168,7 +184,7 @@ const months = computed(() => {
   if (isNaN(start) || isNaN(end) || start > end) return rows;
   for (let d = new Date(start.getFullYear(), start.getMonth(), 1); d <= end; d.setMonth(d.getMonth() + 1)) {
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    rows.push({ key, label: d.toLocaleString("en-CA", { month: "long", year: "numeric" }), revenue: 0, hst: 0, received: 0 });
+    rows.push({ key, label: d.toLocaleString("en-CA", { month: "long", year: "numeric" }), revenue: 0, hst: 0, received: 0, expenses: 0, hstPaid: 0, km: 0 });
   }
   const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
   const mine = (bizId) => !scope.value || bizId === scope.value;
@@ -182,17 +198,43 @@ const months = computed(() => {
     const r = !p.voided && inRange(p.date) && mine(p.bizId) && byKey[String(p.date).slice(0, 7)];
     if (r) r.received = round2(r.received + (Number(p.amount) || 0));
   }
+  for (const e of expenses.value) {
+    const r = !e.voided && inRange(e.date) && mine(e.bizId) && byKey[String(e.date).slice(0, 7)];
+    if (!r) continue;
+    const b = businessPart(e);
+    r.expenses = round2(r.expenses + b.subtotal);
+    r.hstPaid = round2(r.hstPaid + b.hst);
+  }
+  for (const t of trips.value) {
+    const r = !t.voided && t.isBusiness !== false && inRange(t.date) && mine(t.bizId) && byKey[String(t.date).slice(0, 7)];
+    if (r) r.km = round2(r.km + (Number(t.km) || 0));
+  }
   return rows;
 });
 const monthTotal = computed(() =>
-  months.value.reduce((t, m) => ({ revenue: round2(t.revenue + m.revenue), hst: round2(t.hst + m.hst), received: round2(t.received + m.received) }), { revenue: 0, hst: 0, received: 0 })
+  months.value.reduce(
+    (t, m) => ({
+      revenue: round2(t.revenue + m.revenue),
+      hst: round2(t.hst + m.hst),
+      received: round2(t.received + m.received),
+      expenses: round2(t.expenses + m.expenses),
+      hstPaid: round2(t.hstPaid + m.hstPaid),
+      km: round2(t.km + m.km),
+    }),
+    { revenue: 0, hst: 0, received: 0, expenses: 0, hstPaid: 0, km: 0 }
+  )
 );
 
 onMounted(async () => {
   try {
     // Owner only: reads every business (the rules allow nothing less for this page).
     const legacyOwner = Object.values(businesses.value).find((b) => b.ownsLegacyRecords)?.id || null;
-    const [d, p] = await Promise.all([getDocs(collection(db, "documents")), getDocs(collection(db, "payments"))]);
+    const [d, p, e, t, po] = await Promise.all(
+      ["documents", "payments", "expenses", "mileage", "partnerPayouts"].map((c) => getDocs(collection(db, c)))
+    );
+    expenses.value = e.docs.map((x) => ({ id: x.id, ...x.data() }));
+    trips.value = t.docs.map((x) => ({ id: x.id, ...x.data() }));
+    payouts.value = po.docs.map((x) => ({ id: x.id, ...x.data() }));
     docs.value = d.docs.map((x) => ({ id: x.id, ...normalizeDoc(x.data(), legacyOwner) })).filter((x) => x.bizId);
     payments.value = p.docs.map((x) => ({ id: x.id, ...x.data() }));
   } catch (e) {

@@ -31,8 +31,11 @@ export const round2 = (n) => {
   return (Math.sign(v) * Math.round((Math.abs(v) + Number.EPSILON) * 100)) / 100;
 };
 
-export const money = (n) =>
-  `$${round2(n).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// -50 -> "-$50.00" (not "$-50.00").
+export const money = (n) => {
+  const v = round2(n);
+  return `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
 
 export const methodLabel = (value) =>
   PAYMENT_METHODS.find((m) => m.value === value)?.label || value || "";

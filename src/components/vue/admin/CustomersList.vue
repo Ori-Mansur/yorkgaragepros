@@ -65,7 +65,7 @@
       <section class="section-group">
         <label class="section-label">{{ shown.length }} customer(s)</label>
         <div class="adm-table-wrap">
-          <table class="adm-table">
+          <table class="adm-table cards">
             <thead>
               <tr>
                 <th>Name</th>
@@ -81,17 +81,17 @@
               <tr v-if="loading"><td colspan="7" class="muted">Loading…</td></tr>
               <tr v-else-if="!shown.length"><td colspan="7" class="muted">No customers{{ list.length ? " match" : " yet" }}.</td></tr>
               <tr v-for="c in shown" :key="c.id" class="click" @click="open(c.id)">
-                <td><strong>{{ c.clientName || "—" }}</strong></td>
-                <td>{{ c.phone }}<div class="muted" style="font-size: 11px">{{ c.email }}</div></td>
-                <td>{{ c.postalCode }}</td>
-                <td>{{ c.link.leadSource || "—" }}<div v-if="c.link.leadPlatformId" class="muted" style="font-size: 11px">#{{ c.link.leadPlatformId }}</div></td>
-                <td class="num">{{ (c.link.docIds || []).length }}</td>
-                <td>
+                <td data-label="Name"><strong>{{ c.clientName || "—" }}</strong></td>
+                <td data-label="Phone / email">{{ c.phone }}<div class="muted" style="font-size: 11px">{{ c.email }}</div></td>
+                <td data-label="Postal">{{ c.postalCode }}</td>
+                <td data-label="Lead">{{ c.link.leadSource || "—" }}<div v-if="c.link.leadPlatformId" class="muted" style="font-size: 11px">#{{ c.link.leadPlatformId }}</div></td>
+                <td data-label="Documents" class="num">{{ (c.link.docIds || []).length }}</td>
+                <td data-label="Review">
                   <span v-if="c.link.review?.left" class="badge paid">{{ c.link.review.platform || "Left" }}</span>
                   <span v-else-if="c.link.review?.requested" class="badge partially_paid">Requested</span>
                   <span v-else class="badge unknown">None</span>
                 </td>
-                <td><span class="badge" :class="consentOf(c).valid ? 'paid' : 'unknown'">{{ consentOf(c).label }}</span></td>
+                <td data-label="Consent"><span class="badge" :class="consentOf(c).valid ? 'paid' : 'unknown'">{{ consentOf(c).label }}</span></td>
               </tr>
             </tbody>
           </table>

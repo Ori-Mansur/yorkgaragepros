@@ -1,0 +1,12 @@
+---
+// Admin page shell: picks the screen; AdminApp/AdminGate do sign-in, business and access.
+import "../../../styles/global.css";
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminApp from "../../../components/vue/admin/AdminApp.vue";
+const { biz } = Astro.params;
+if (!biz || !/^[a-z0-9][a-z0-9-]{1,30}$/.test(biz)) return Astro.redirect("/admin/", 302);
+---
+
+<AdminLayout title="Expenses">
+    <AdminApp client:only="vue" screen="expenses" biz={biz} />
+</AdminLayout>

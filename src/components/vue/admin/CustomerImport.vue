@@ -28,17 +28,17 @@
         <section class="section-group" v-if="plan.suggestions.length">
           <label class="section-label">Possible matches: tick the ones that are the same person ({{ approvedCount }} approved)</label>
           <div class="adm-table-wrap">
-            <table class="adm-table">
+            <table class="adm-table cards">
               <thead><tr><th>Same person?</th><th>Proposed customer</th><th>Matches</th><th>Shared</th></tr></thead>
               <tbody>
                 <tr v-for="s in plan.suggestions" :key="s.id">
-                  <td><input type="checkbox" v-model="s.approved" /></td>
-                  <td>{{ byPid[s.a].contact.clientName }} <span class="muted" style="font-size: 11px">{{ byPid[s.a].contact.phone }} {{ byPid[s.a].contact.email }}</span></td>
-                  <td>
+                  <td data-label="Same person?"><input type="checkbox" v-model="s.approved" /></td>
+                  <td data-label="Proposed customer">{{ byPid[s.a].contact.clientName }} <span class="muted" style="font-size: 11px">{{ byPid[s.a].contact.phone }} {{ byPid[s.a].contact.email }}</span></td>
+                  <td data-label="Matches">
                     <template v-if="s.kind === 'existing'">existing customer <strong>{{ s.bName }}</strong></template>
                     <template v-else>{{ byPid[s.b].contact.clientName }} <span class="muted" style="font-size: 11px">{{ byPid[s.b].contact.phone }} {{ byPid[s.b].contact.email }}</span></template>
                   </td>
-                  <td>{{ s.reasons.join(", ") }}</td>
+                  <td data-label="Shared">{{ s.reasons.join(", ") }}</td>
                 </tr>
               </tbody>
             </table>
@@ -48,16 +48,16 @@
         <section class="section-group">
           <label class="section-label">Proposed customers</label>
           <div class="adm-table-wrap">
-            <table class="adm-table">
+            <table class="adm-table cards">
               <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Address</th><th>Documents</th><th>Last purchase</th></tr></thead>
               <tbody>
                 <tr v-for="p in plan.proposed" :key="p.pid">
-                  <td><strong>{{ p.contact.clientName }}</strong></td>
-                  <td>{{ p.contact.phone }}</td>
-                  <td>{{ p.contact.email }}</td>
-                  <td>{{ p.contact.address }}</td>
-                  <td>{{ p.docs.map((d) => d.number).join(", ") }}</td>
-                  <td>{{ p.lastPurchaseDate || "—" }}</td>
+                  <td data-label="Name"><strong>{{ p.contact.clientName }}</strong></td>
+                  <td data-label="Phone">{{ p.contact.phone }}</td>
+                  <td data-label="Email">{{ p.contact.email }}</td>
+                  <td data-label="Address">{{ p.contact.address }}</td>
+                  <td data-label="Documents">{{ p.docs.map((d) => d.number).join(", ") }}</td>
+                  <td data-label="Last purchase">{{ p.lastPurchaseDate || "—" }}</td>
                 </tr>
               </tbody>
             </table>

@@ -43,18 +43,18 @@
       <section class="section-group">
         <label class="section-label">Businesses</label>
         <div class="adm-table-wrap">
-          <table class="adm-table">
+          <table class="adm-table cards">
             <thead><tr><th>Business</th><th>URL</th><th>Features</th><th>Status</th><th></th></tr></thead>
             <tbody>
               <tr v-for="b in list" :key="b.id">
-                <td>
+                <td data-label="Business">
                   <span class="badge" :style="{ background: b.colorPrimary || '#334155', color: '#0f172a' }">&nbsp;</span>
                   <strong>{{ b.name }}</strong>
                   <div v-if="b.ownsLegacyRecords" class="muted" style="font-size: 11px">owns records from before phase 2</div>
                 </td>
-                <td class="muted">/admin/{{ slugOf(b) }}/</td>
-                <td class="muted" style="font-size: 12px">{{ featureList(b) || "—" }}</td>
-                <td><span class="badge" :class="b.active === false ? 'void' : 'paid'">{{ b.active === false ? "Inactive" : "Active" }}</span></td>
+                <td data-label="URL" class="muted">/admin/{{ slugOf(b) }}/</td>
+                <td data-label="Features" class="muted" style="font-size: 12px">{{ featureList(b) || "—" }}</td>
+                <td data-label="Status"><span class="badge" :class="b.active === false ? 'void' : 'paid'">{{ b.active === false ? "Inactive" : "Active" }}</span></td>
                 <td><button class="adm-btn small" @click="editBusiness(b)">Edit</button></td>
               </tr>
             </tbody>
@@ -106,6 +106,20 @@
           <label class="section-label" style="margin-top: 8px">Lead sources (one per line)</label>
           <textarea v-model="leadSourcesText" rows="4"></textarea>
 
+          <label class="section-label" style="margin-top: 8px">Bookkeeping</label>
+          <div class="grid-layout">
+            <label class="input-wrapper"><span class="field-hint">Warranty length (months)</span><input type="number" inputmode="numeric" min="0" v-model.number="edit.warrantyMonths" /></label>
+            <label class="input-wrapper"><span class="field-hint">Warranty wording</span><input v-model="edit.warrantyText" placeholder="1 year parts and labour" /></label>
+          </div>
+          <label class="input-wrapper">
+            <span class="field-hint">Partners on profit share (one per line: Name, default %)</span>
+            <textarea v-model="partnersText" rows="2" placeholder="Alex Smith, 50"></textarea>
+          </label>
+          <label class="input-wrapper">
+            <span class="field-hint">Expense categories (one per line: CRA T2125 line code, then name). Empty = CRA starting list.</span>
+            <textarea v-model="categoriesText" rows="6"></textarea>
+          </label>
+
           <label class="section-label" style="margin-top: 8px">Features</label>
           <div class="adm-stack" style="font-size: 14px">
             <label v-for="f in FEATURES" :key="f.key" class="adm-row" style="gap: 8px"><input type="checkbox" v-model="edit.features[f.key]" /> {{ f.label }}</label>
@@ -113,13 +127,13 @@
 
           <label class="section-label" style="margin-top: 8px">Numbering defaults (used when a sequence is set up on its Numbering page)</label>
           <div class="adm-table-wrap">
-            <table class="adm-table">
+            <table class="adm-table cards">
               <thead><tr><th>Type</th><th>Prefix</th><th>Padding</th></tr></thead>
               <tbody>
                 <tr v-for="t in DOC_TYPE_KEYS" :key="t">
-                  <td>{{ DOC_TYPES[t] }}</td>
-                  <td><input v-model.trim="edit.prefixes[t]" placeholder="(none)" style="width: 100px" /></td>
-                  <td><input type="number" min="0" max="10" v-model.number="edit.numberPad[t]" style="width: 70px" /></td>
+                  <td data-label="Type">{{ DOC_TYPES[t] }}</td>
+                  <td data-label="Prefix"><input v-model.trim="edit.prefixes[t]" placeholder="(none)" style="width: 100px" /></td>
+                  <td data-label="Padding"><input type="number" min="0" max="10" v-model.number="edit.numberPad[t]" style="width: 70px" /></td>
                 </tr>
               </tbody>
             </table>
@@ -155,7 +169,7 @@
           businesses ticked here; access is enforced by the database rules, not just the screen.
         </p>
         <div class="adm-table-wrap">
-          <table class="adm-table">
+          <table class="adm-table cards">
             <thead>
               <tr>
                 <th>Admin</th>
@@ -166,9 +180,9 @@
             </thead>
             <tbody>
               <tr v-for="a in admins" :key="a.id">
-                <td>{{ a.id }}</td>
-                <td><input type="checkbox" v-model="a.allBusinesses" /></td>
-                <td v-for="b in list" :key="b.id">
+                <td><strong>{{ a.id }}</strong></td>
+                <td data-label="All businesses"><input type="checkbox" v-model="a.allBusinesses" /></td>
+                <td v-for="b in list" :key="b.id" :data-label="b.name">
                   <input type="checkbox" :disabled="a.allBusinesses" :checked="a.allBusinesses || a.businesses.includes(b.id)" @change="toggle(a, b.id, $event.target.checked)" />
                 </td>
                 <td>
@@ -237,6 +251,7 @@ import { DOC_TYPES } from "../../../js/admin/money.js";
 import { getDoc } from "firebase/firestore";
 import { deliveryState, sendTestEmail } from "../../../js/admin/mail.js";
 import { LEAD_SOURCES } from "../../../js/admin/pricing.js";
+import { T2125_CATEGORIES } from "../../../js/admin/bookkeeping.js";
 
 const { businesses } = inject("admin");
 const list = computed(() => sortedBusinesses(businesses.value));
@@ -251,6 +266,27 @@ const busy = ref(false);
 const smtpAccount = ref("");
 const testTo = ref("");
 const testState = ref(null);
+const partnersText = computed({
+  get: () => (edit.value?.partners || []).map((p) => `${p.name}, ${p.defaultPct ?? 0}`).join("\n"),
+  set: (v) =>
+    (edit.value.partners = v
+      .split("\n")
+      .map((l) => l.split(","))
+      .filter(([n]) => n && n.trim())
+      .map(([n, pct]) => ({ name: n.trim(), defaultPct: Math.min(100, Math.max(0, Number(pct) || 0)) }))),
+});
+const categoriesText = computed({
+  get: () => (edit.value?.expenseCategories?.length ? edit.value.expenseCategories : T2125_CATEGORIES).map((c) => `${c.code} ${c.name}`.trim()).join("\n"),
+  set: (v) =>
+    (edit.value.expenseCategories = v
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => {
+        const m = l.match(/^(\d{4})\s+(.+)$/);
+        return m ? { code: m[1], name: m[2].trim() } : { code: "", name: l };
+      })),
+});
 const leadSourcesText = computed({
   get: () => (edit.value?.leadSources?.length ? edit.value.leadSources : LEAD_SOURCES).join("\n"),
   set: (v) => (edit.value.leadSources = v.split("\n").map((x) => x.trim()).filter(Boolean)),

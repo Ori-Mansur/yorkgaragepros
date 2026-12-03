@@ -33,10 +33,20 @@
           <a :href="link('documents/')">Documents</a>
           <a :href="link('documents/new/')">+ New</a>
           <a :href="link('customers/')">Customers</a>
-          <a :href="link('reports/leads/')">Leads</a>
-          <a :href="link('presets/')">Presets</a>
-          <a :href="link('pricing/')">Pricing</a>
-          <a :href="link('numbering/')">Numbering</a>
+          <a :href="link('expenses/')">Expenses</a>
+          <a :href="link('mileage/')">Mileage</a>
+          <details class="more-menu">
+            <summary>More ▾</summary>
+            <div class="more-list">
+              <a :href="link('warranty/')">Warranty</a>
+              <a :href="link('subcontractors/')">Subcontractors</a>
+              <a :href="link('partners/')">Partners</a>
+              <a :href="link('reports/leads/')">Lead sources</a>
+              <a :href="link('presets/')">Presets</a>
+              <a :href="link('pricing/')">Pricing</a>
+              <a :href="link('numbering/')">Numbering</a>
+            </div>
+          </details>
         </template>
         <span class="spacer"></span>
         <a v-if="access.owner" href="/admin/overview/">Overview</a>
@@ -597,7 +607,47 @@ input[type="checkbox"] { width: auto; }
 .adm-dialog > div { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 20px; width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto; color: #f8fafc; }
 .adm-dialog h3 { margin: 0 0 14px; color: #f59e0b; }
 .invoice-generator a { color: inherit; }
-@media (max-width: 600px) {
-  .invoice-container { padding: 12px; }
+/* "More" menu in the admin bar */
+.more-menu { position: relative; }
+.more-menu summary { cursor: pointer; list-style: none; color: #e2e8f0; }
+.more-menu summary::-webkit-details-marker { display: none; }
+.more-list { position: absolute; top: 28px; left: 0; z-index: 60; display: flex; flex-direction: column; min-width: 190px; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 6px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4); }
+.more-list a { padding: 10px 12px; border-radius: 6px; color: #e2e8f0; text-decoration: none; }
+.more-list a:hover { background: #334155; }
+
+/* ---- Phones: no sideways scrolling, tappable buttons, tables become cards ---- */
+@media (max-width: 640px) {
+  .invoice-container { padding: 8px; }
+  .invoice-generator,
+  .invoice-generator.wide { padding: 16px 14px; border-radius: 12px; }
+  .header { margin-bottom: 20px; padding-bottom: 16px; }
+  .brand h2 { font-size: 22px; }
+  .adm-btn { min-height: 44px; padding: 12px 14px; font-size: 14px; }
+  .adm-btn.small { min-height: 40px; padding: 10px 12px; }
+  .doc-toggle button,
+  .add-btn,
+  .generate-btn { min-height: 44px; }
+  .remove-btn { min-width: 44px; min-height: 44px; }
+  .adm-table input:not([type="checkbox"]),
+  .adm-table select { min-height: 40px; }
+  input, select, textarea { font-size: 16px; } /* stops iPhones zooming in */
+  input[type="checkbox"] { width: 22px; height: 22px; }
+  .admin-bar { gap: 12px; padding: 10px 12px; font-size: 14px; }
+  .admin-user { display: none; }
+  .admin-bar a, .more-menu summary { padding: 6px 0; }
+  .more-list { right: auto; left: 0; }
+  .adm-dialog { align-items: flex-end; padding: 0; }
+  .adm-dialog > div { max-height: 92vh; border-radius: 16px 16px 0 0; padding: 18px 16px 24px; }
+  .adm-table.cards thead { display: none; }
+  .adm-table.cards,
+  .adm-table.cards tbody,
+  .adm-table.cards tr,
+  .adm-table.cards td { display: block; width: 100%; box-sizing: border-box; }
+  .adm-table.cards tr { border: 1px solid #334155; border-radius: 10px; margin-bottom: 10px; padding: 6px 12px; background: #0f172a; }
+  .adm-table.cards td { border: 0; padding: 7px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: right; white-space: normal; }
+  .adm-table.cards td[data-label]::before { content: attr(data-label); color: #94a3b8; font-size: 12px; text-align: left; flex-shrink: 0; max-width: 45%; }
+  .adm-table.cards td:not([data-label]) { justify-content: flex-start; text-align: left; }
+  .adm-table.cards td input:not([type="checkbox"]) { max-width: 55%; }
+  .adm-table-wrap { overflow-x: visible; }
 }
 </style>

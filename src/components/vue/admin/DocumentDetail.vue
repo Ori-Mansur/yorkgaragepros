@@ -95,22 +95,75 @@
               <input v-model.number="j.amount" type="number" step="0.01" min="0" />
             </div>
           </div>
-          <div class="summary-card" style="margin-top: 12px">
-            <div class="summary-row"><span>Revenue before HST (after discount)</span><span>{{ money(profit.revenue) }}</span></div>
-            <div class="summary-row"><span>Supplier cost</span><span>-{{ money(profit.goodsCost) }}</span></div>
-            <div class="summary-row"><span>Job costs</span><span>-{{ money(profit.jobCostTotal) }}</span></div>
-            <div class="summary-row"><span>Lead cost</span><span>-{{ money(profit.leadCost) }}</span></div>
-            <div class="summary-row total-row">
-              <span>Profit{{ profit.doors ? ` (${money(profit.perDoor)} per door)` : "" }}</span>
-              <span class="total-amount">{{ money(profit.profit) }}</span>
+          <div class="grid-layout" style="margin-top: 12px" v-if="partnerNames.length">
+            <div class="input-wrapper">
+              <span class="field-hint">PARTNER (PROFIT SHARE)</span>
+              <select v-model="cost.partner.name" @change="partnerDefault">
+                <option value="">None</option>
+                <option v-for="n in partnerNames" :key="n" :value="n">{{ n }}</option>
+              </select>
+            </div>
+            <div class="input-wrapper" v-if="cost.partner.name">
+              <span class="field-hint">PARTNER %</span>
+              <input v-model.number="cost.partner.pct" type="number" inputmode="numeric" min="0" max="100" />
             </div>
           </div>
-          <p v-if="business?.features?.perDoorProfitWarning && profit.belowFloor" class="adm-msg bad" style="margin-top: 12px">
-            Profit is {{ money(profit.perDoor) }} per door, below the {{ money(profit.floor) }} minimum.
+          <div class="summary-card" style="margin-top: 12px">
+            <div class="summary-row"><span>Revenue before HST (after discount{{ d.creditTotal > 0 ? ", less credits" : "" }})</span><span>{{ money(jp.revenue) }}</span></div>
+            <div class="summary-row">
+              <span>Supplier costs <span class="badge" :class="jp.usedActual ? 'paid' : 'unknown'">{{ jp.usedActual ? "actual, from expenses" : "estimate" }}</span></span>
+              <span>-{{ money(jp.supplier) }}</span>
+            </div>
+            <div class="summary-row"><span>Job costs</span><span>-{{ money(jp.jobCosts) }}</span></div>
+            <div class="summary-row"><span>Lead cost</span><span>-{{ money(jp.leadCost) }}</span></div>
+            <div class="summary-row" v-if="jp.subcontractors"><span>Subcontractors</span><span>-{{ money(jp.subcontractors) }}</span></div>
+            <div class="summary-row" v-if="jp.partnerShare"><span>Partner share ({{ jp.partnerName }}, {{ jp.partnerPct }}%)</span><span>-{{ money(jp.partnerShare) }}</span></div>
+            <div class="summary-row total-row">
+              <span>Profit{{ profit.doors ? ` (${money(perDoor)} per door before partner)` : "" }}</span>
+              <span class="total-amount" :style="jp.profit < 0 ? 'color:#f87171' : ''">{{ money(jp.profit) }}</span>
+            </div>
+          </div>
+          <p v-if="jp.usedActual" class="muted" style="font-size: 12px">Estimated supplier cost on the quote was {{ money(jp.supplierEstimated) }}; the actual expenses replace it.</p>
+          <p v-if="business?.features?.perDoorProfitWarning && profit.doors && perDoor < floor" class="adm-msg bad" style="margin-top: 12px">
+            Profit is {{ money(perDoor) }} per door, below the {{ money(floor) }} minimum.
           </p>
           <p v-if="profit.missingCost.length" class="muted" style="font-size: 12px">No cost entered for: {{ profit.missingCost.join(", ") }}.</p>
           <p v-if="!d.costing" class="muted" style="font-size: 12px">No costing was saved with this document; supplier costs count as $0.</p>
-          <button class="adm-btn" style="margin-top: 8px" :disabled="busy" @click="saveCost">Save lead &amp; job costs</button>
+          <button class="adm-btn" style="margin-top: 8px" :disabled="busy" @click="saveCost">Save lead, job costs &amp; partner</button>
+        </section>
+
+        <!-- job: install / warranty, expenses, mileage -->
+        <section class="section-group" v-if="!d.legacy && (d.type === 'INVOICE' || d.type === 'RECEIPT')">
+          <label class="section-label">Job</label>
+          <div class="grid-layout">
+            <label class="input-wrapper"><span class="field-hint">Install date</span><input type="date" v-model="jobDates.installDate" @change="autoWarranty" /></label>
+            <label class="input-wrapper"><span class="field-hint">Warranty ends ({{ business.warrantyText || "default" }})</span><input type="date" v-model="jobDates.warrantyEndDate" /></label>
+          </div>
+          <button class="adm-btn" style="margin-top: 8px" :disabled="busy" @click="saveDates">Save dates</button>
+
+          <div class="adm-row" style="margin-top: 18px; justify-content: space-between">
+            <strong>Expenses ({{ money(jobExpenseTotals.subtotal) }} + HST {{ money(jobExpenseTotals.hst) }})</strong>
+            <a class="adm-btn small primary" :href="link(`expenses/?job=${d.id}&add=1`)">+ Expense for this job</a>
+          </div>
+          <div class="adm-table-wrap" v-if="jobExpenses.length">
+            <table class="adm-table cards">
+              <thead><tr><th>Date</th><th>Vendor</th><th>Category</th><th class="num">Subtotal</th><th class="num">HST</th></tr></thead>
+              <tbody>
+                <tr v-for="e in jobExpenses.filter((x) => !x.voided)" :key="e.id">
+                  <td data-label="Date">{{ e.date }}</td>
+                  <td data-label="Vendor">{{ e.vendor }}<span v-if="e.subcontractorName" class="muted" style="font-size: 11px"> · {{ e.subcontractorName }}</span></td>
+                  <td data-label="Category">{{ e.category }}</td>
+                  <td data-label="Subtotal" class="num">{{ money(businessPart(e).subtotal) }}</td>
+                  <td data-label="HST" class="num">{{ money(businessPart(e).hst) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="muted" style="font-size: 13px">No expenses linked yet. Until there are, profit uses the quote's estimated supplier cost.</p>
+          <p class="muted" style="font-size: 13px; margin-top: 10px">
+            Mileage for this job: {{ jobKm }} km
+            <a :href="link('mileage/')" style="color: #f59e0b; margin-left: 6px">logbook</a>
+          </p>
         </section>
 
         <!-- actions -->
@@ -137,15 +190,15 @@
         <section class="section-group">
           <label class="section-label">Line items</label>
           <div class="adm-table-wrap">
-            <table class="adm-table">
+            <table class="adm-table cards">
               <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th><th>HST</th></tr></thead>
               <tbody>
                 <tr v-for="(i, n) in d.items" :key="n">
-                  <td>{{ i.desc }}</td>
-                  <td class="num">{{ i.qty }}</td>
-                  <td class="num">{{ money(i.price) }}</td>
-                  <td class="num">{{ money(i.qty * i.price) }}</td>
-                  <td>{{ i.taxable === false ? "No" : "Yes" }}</td>
+                  <td data-label="Description">{{ i.desc }}</td>
+                  <td data-label="Qty" class="num">{{ i.qty }}</td>
+                  <td data-label="Price" class="num">{{ money(i.price) }}</td>
+                  <td data-label="Total" class="num">{{ money(i.qty * i.price) }}</td>
+                  <td data-label="HST">{{ i.taxable === false ? "No" : "Yes" }}</td>
                 </tr>
               </tbody>
             </table>
@@ -158,22 +211,22 @@
           <label class="section-label">{{ d.type === "QUOTE" ? "Deposits" : "Payments" }}</label>
           <p v-if="!d.payments.length" class="muted">None yet.</p>
           <div class="adm-table-wrap" v-else>
-            <table class="adm-table">
+            <table class="adm-table cards">
               <thead>
                 <tr><th>Receipt</th><th>Date</th><th>Method</th><th class="num">Amount</th><th class="num">Tip</th><th>Note</th><th></th></tr>
               </thead>
               <tbody>
                 <tr v-for="p in d.payments" :key="p.id" :style="p.voided ? 'opacity:.55' : ''">
-                  <td>
+                  <td data-label="Receipt">
                     <strong>{{ p.receiptNumber }}</strong>
                     <div v-if="p.voided" class="badge void">void</div>
                     <div v-if="p.kind === 'deposit'" class="muted" style="font-size: 11px">deposit on {{ p.docNumber }}</div>
                   </td>
-                  <td style="white-space: nowrap">{{ p.date }}</td>
-                  <td>{{ methodLabel(p.method) }}</td>
-                  <td class="num">{{ money(p.amount) }}</td>
-                  <td class="num">{{ p.tip ? money(p.tip) : "" }}</td>
-                  <td>{{ p.voided ? p.voidReason : p.note }}</td>
+                  <td data-label="Date" style="white-space: nowrap">{{ p.date }}</td>
+                  <td data-label="Method">{{ methodLabel(p.method) }}</td>
+                  <td data-label="Amount" class="num">{{ money(p.amount) }}</td>
+                  <td data-label="Tip" class="num">{{ p.tip ? money(p.tip) : "" }}</td>
+                  <td data-label="Note">{{ p.voided ? p.voidReason : p.note }}</td>
                   <td>
                     <div class="adm-row" v-if="p.kind !== 'sale'">
                       <button class="adm-btn small" @click="receiptPdf(p, false)" :disabled="busy">PDF</button>
@@ -202,16 +255,16 @@
           <label class="section-label">Sent</label>
           <p v-if="!d.sends.length" class="muted">Not sent from the admin yet.</p>
           <div class="adm-table-wrap" v-else>
-            <table class="adm-table">
+            <table class="adm-table cards">
               <thead><tr><th>When</th><th>To</th><th>Document</th><th>PDF version</th><th>By</th><th>Delivery</th></tr></thead>
               <tbody>
                 <tr v-for="s in d.sends" :key="s.id">
-                  <td style="white-space: nowrap">{{ fmtTime(s.sentAtISO) }}</td>
-                  <td>{{ s.to }}</td>
-                  <td>{{ s.number }}</td>
-                  <td>v{{ s.pdfVersion }}</td>
-                  <td class="muted">{{ s.sentByEmail }}</td>
-                  <td>
+                  <td data-label="When" style="white-space: nowrap">{{ fmtTime(s.sentAtISO) }}</td>
+                  <td data-label="To">{{ s.to }}</td>
+                  <td data-label="Document">{{ s.number }}</td>
+                  <td data-label="PDF version">v{{ s.pdfVersion }}</td>
+                  <td data-label="By" class="muted">{{ s.sentByEmail }}</td>
+                  <td data-label="Delivery">
                     <span class="badge" :class="delivery[s.mailId]?.state === 'SUCCESS' ? 'paid' : delivery[s.mailId]?.state === 'ERROR' ? 'void' : 'open'">
                       {{ delivery[s.mailId]?.state || "…" }}
                     </span>
@@ -319,6 +372,8 @@ import {
   voidPayment,
 } from "../../../js/admin/docService.js";
 import { inject } from "vue";
+import { loadJobExpenses, loadJobTrips, saveJobDates } from "../../../js/admin/expenses.js";
+import { DEFAULT_WARRANTY_MONTHS, businessPart, expenseTotals, jobProfit, warrantyEnd } from "../../../js/admin/bookkeeping.js";
 import { computeProfit, leadSourcesOf, loadPricing } from "../../../js/admin/pricing.js";
 import { buildDocumentPdf, buildPaymentReceiptPdf, pdfBlob } from "../../../js/admin/pdf.js";
 import { defaultEmail, deliveryState, sendPdfEmail } from "../../../js/admin/mail.js";
@@ -346,7 +401,36 @@ const payDlg = ref(null);
 const mailDlg = ref(null);
 const voidDlg = ref(null);
 const delivery = ref({});
-const cost = ref({ leadSource: "", leadCost: 0, leadPlatformId: "", leadUrl: "", jobCosts: [] });
+const cost = ref({ leadSource: "", leadCost: 0, leadPlatformId: "", leadUrl: "", jobCosts: [], partner: { name: "", pct: 0 } });
+const jobExpenses = ref([]);
+const jobTrips = ref([]);
+const jobDates = ref({ installDate: "", warrantyEndDate: "" });
+const partnerNames = computed(() => (business.value?.partners || []).map((p) => p.name).filter(Boolean));
+const jobExpenseTotals = computed(() => expenseTotals(jobExpenses.value));
+const jobKm = computed(() => jobTrips.value.filter((t) => !t.voided && t.isBusiness !== false).reduce((s, t) => s + (Number(t.km) || 0), 0));
+// Job profit: actual supplier costs from expenses replace the estimate when entered.
+const jp = computed(() =>
+  jobProfit({
+    doc: d.value,
+    costing: { leadCost: cost.value.leadCost, summary: { goodsCost: profit.value.goodsCost, jobCostTotal: profit.value.jobCostTotal } },
+    expenses: jobExpenses.value,
+    partner: cost.value.partner,
+  })
+);
+const perDoor = computed(() => (profit.value.doors ? Math.round((jp.value.beforePartner / profit.value.doors) * 100) / 100 : 0));
+function partnerDefault() {
+  const p = (business.value?.partners || []).find((x) => x.name === cost.value.partner.name);
+  if (p) cost.value.partner.pct = Number(p.defaultPct) || 0;
+}
+function autoWarranty() {
+  if (jobDates.value.installDate && !jobDates.value.warrantyEndDate) {
+    jobDates.value.warrantyEndDate = warrantyEnd(jobDates.value.installDate, business.value?.warrantyMonths ?? DEFAULT_WARRANTY_MONTHS);
+  }
+}
+async function saveDates() {
+  await run(() => saveJobDates(d.value.id, jobDates.value), "Job dates saved.");
+  await load();
+}
 const floor = ref(0);
 const profit = computed(() => {
   const x = d.value;
@@ -400,7 +484,12 @@ async function load() {
       leadPlatformId: full.costing?.leadPlatformId || "",
       leadUrl: full.costing?.leadUrl || "",
       jobCosts: (full.costing?.jobCosts || pricing?.jobCosts || []).map((j) => ({ ...j })),
+      partner: { name: full.costing?.partner?.name || "", pct: full.costing?.partner?.pct ?? 0 },
     };
+    jobDates.value = { installDate: full.installDate || "", warrantyEndDate: full.warrantyEndDate || "" };
+    if (!full.legacy) {
+      [jobExpenses.value, jobTrips.value] = await Promise.all([loadJobExpenses(full.bizId, full.id).catch(() => []), loadJobTrips(full.bizId, full.id).catch(() => [])]);
+    }
     for (const s of full.sends) deliveryState(s.mailId).then((st) => (delivery.value = { ...delivery.value, [s.mailId]: st }));
   } catch (e) {
     error.value = e.message;
@@ -550,6 +639,7 @@ async function saveCost() {
         x.id,
         {
           ...cost.value,
+          partner: cost.value.partner?.name ? cost.value.partner : null,
           lines: x.costing?.lines || x.items.map(() => ({ cost: null, kind: "", size: "" })),
           profitFloorPerDoor: floor.value,
           summary: profit.value,

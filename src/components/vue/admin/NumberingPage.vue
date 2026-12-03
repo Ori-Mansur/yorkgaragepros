@@ -19,25 +19,25 @@
           the highest one there.
         </p>
         <div class="adm-table-wrap">
-          <table class="adm-table">
+          <table class="adm-table cards">
             <thead>
               <tr><th>Type</th><th>Prefix</th><th>Padding</th><th>Next number</th><th>Looks like</th><th>Existing records</th><th></th></tr>
             </thead>
             <tbody>
               <tr v-for="t in DOC_TYPE_KEYS" :key="t">
-                <td>{{ DOC_TYPES[t] }}</td>
+                <td><strong>{{ DOC_TYPES[t] }}</strong></td>
                 <template v-if="counters[key(t)]">
-                  <td>{{ counters[key(t)].prefix || "(none)" }}</td>
-                  <td>{{ counters[key(t)].pad || "—" }}</td>
-                  <td colspan="2"><strong>{{ fmt(counters[key(t)]) }}</strong></td>
+                  <td data-label="Prefix">{{ counters[key(t)].prefix || "(none)" }}</td>
+                  <td data-label="Padding">{{ counters[key(t)].pad || "—" }}</td>
+                  <td data-label="Next number" colspan="2"><strong>{{ fmt(counters[key(t)]) }}</strong></td>
                 </template>
                 <template v-else>
-                  <td><input v-model.trim="draft[t].prefix" placeholder="(none)" style="width: 90px" /></td>
-                  <td><input type="number" min="0" max="10" v-model.number="draft[t].pad" style="width: 70px" /></td>
-                  <td><input type="number" min="1" v-model.number="draft[t].next" style="width: 110px" placeholder="enter" /></td>
-                  <td class="muted">{{ fmt(draft[t]) }}</td>
+                  <td data-label="Prefix"><input v-model.trim="draft[t].prefix" placeholder="(none)" style="width: 90px" /></td>
+                  <td data-label="Padding"><input type="number" min="0" max="10" v-model.number="draft[t].pad" style="width: 70px" /></td>
+                  <td data-label="Next number"><input type="number" min="1" v-model.number="draft[t].next" style="width: 110px" placeholder="enter" /></td>
+                  <td data-label="Looks like" class="muted">{{ fmt(draft[t]) }}</td>
                 </template>
-                <td>
+                <td data-label="Existing records">
                   <template v-if="scan[draft[t]?.prefix]?.count">
                     {{ scan[draft[t].prefix].count }} found, highest {{ draft[t].prefix }}-{{ scan[draft[t].prefix].highest }}
                     <div v-if="scan[draft[t].prefix].outliers.length" class="adm-msg bad" style="margin: 6px 0 0; font-size: 12px">
@@ -72,7 +72,13 @@ const bizId = computed(() => business.value.id);
 
 const counters = ref({});
 const scan = ref({});
-const draft = ref({});
+// Start with the business's numbering defaults right away (the page reads
+// draft[type] while the counters are still loading).
+const draft = ref(
+  Object.fromEntries(
+    DOC_TYPE_KEYS.map((t) => [t, { prefix: business.value.prefixes?.[t] ?? "", pad: business.value.numberPad?.[t] ?? 0, next: null, fromDefaults: true }])
+  )
+);
 const busy = ref(false);
 const error = ref("");
 const notice = ref("");
@@ -87,7 +93,7 @@ async function load() {
     // Old (pre-phase-2) records only count for the business that owns them.
     scan.value = b.ownsLegacyRecords ? await scanExistingNumbers(Object.fromEntries(Object.values(b.prefixes || {}).filter(Boolean).map((p) => [p, p]))) : {};
     for (const t of DOC_TYPE_KEYS) {
-      if (draft.value[t]) continue;
+      if (draft.value[t] && !draft.value[t].fromDefaults) continue;
       const prefix = b.prefixes?.[t] ?? "";
       // Prefixed sequences of the old-records business continue from the highest
       // existing number; everything else is entered by hand.

@@ -608,6 +608,8 @@ function cleanCosting(c) {
       labourIncluded: num(l.labourIncluded),
     })),
     labourShown: c.labourShown !== false,
+    // Partner profit split for this job (Partners screen shows owed vs paid).
+    partner: c.partner?.name ? { name: String(c.partner.name), pct: Math.min(100, Math.max(0, Number(c.partner.pct) || 0)) } : null,
     profitFloorPerDoor: num(c.profitFloorPerDoor) ?? 0,
     summary: c.summary || null,
   };

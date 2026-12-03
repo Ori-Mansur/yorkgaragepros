@@ -30,7 +30,7 @@
       <section class="section-group">
         <label class="section-label">{{ business.name }} · {{ shown.length }} presets</label>
         <div class="adm-table-wrap">
-          <table class="adm-table">
+          <table class="adm-table cards">
             <thead>
               <tr>
                 <th>Name</th>
@@ -48,16 +48,16 @@
                 <td colspan="7" class="muted">No presets yet. Add your common jobs, parts and the after-hours rate.</td>
               </tr>
               <tr v-for="p in shown" :key="p.id" :style="p.active === false ? 'opacity:.55' : ''">
-                <td>
+                <td data-label="Name">
                   <strong>{{ p.name }}</strong>
                   <span v-if="p.kind === 'door'" class="badge" style="margin-left: 6px">package</span>
                   <span v-if="p.isEmergencyRate" class="badge partially_paid" style="margin-left: 6px">after-hours</span>
                 </td>
-                <td class="muted">{{ p.kind === "door" ? `${p.size} garage door, installed + included items + delivery` : p.description || p.name }}</td>
-                <td>{{ categoryLabel(p.category) }}</td>
-                <td class="num">{{ p.kind === "bySize" ? "by size" : p.price == null ? "—" : money(p.price) }}</td>
-                <td>{{ p.taxable === false ? "No" : "Yes" }}</td>
-                <td>
+                <td data-label="Shown on invoice" class="muted">{{ p.kind === "door" ? `${p.size} garage door, installed + included items + delivery` : p.description || p.name }}</td>
+                <td data-label="Category">{{ categoryLabel(p.category) }}</td>
+                <td data-label="Default price" class="num">{{ p.kind === "bySize" ? "by size" : p.price == null ? "—" : money(p.price) }}</td>
+                <td data-label="HST">{{ p.taxable === false ? "No" : "Yes" }}</td>
+                <td data-label="Status">
                   <span class="badge" :class="p.active === false ? 'void' : 'paid'">{{ p.active === false ? "Inactive" : "Active" }}</span>
                 </td>
                 <td>

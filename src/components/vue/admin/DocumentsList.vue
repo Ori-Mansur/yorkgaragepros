@@ -43,7 +43,7 @@
 
       <section class="section-group">
         <div class="adm-table-wrap">
-          <table class="adm-table">
+          <table class="adm-table cards">
             <thead>
               <tr>
                 <th>Number</th>
@@ -60,19 +60,19 @@
               <tr v-if="loading"><td colspan="8" class="muted">Loading…</td></tr>
               <tr v-else-if="!filtered.length"><td colspan="8" class="muted">Nothing found.</td></tr>
               <tr v-for="d in filtered" :key="d.id" class="click" @click="open(d.id)">
-                <td>
+                <td data-label="Number">
                   <strong>{{ d.number || "—" }}</strong>
                 </td>
-                <td>{{ typeLabel(d) }}</td>
-                <td>
+                <td data-label="Type">{{ typeLabel(d) }}</td>
+                <td data-label="Customer">
                   {{ d.billTo?.clientName || "—" }}
                   <div class="muted" style="font-size: 11px">{{ d.billTo?.phone }}</div>
                 </td>
-                <td style="white-space: nowrap">{{ d.issueDate }}</td>
-                <td class="num">{{ d.totalsEstimated ? "≈ " : "" }}{{ money(d.total) }}</td>
-                <td class="num">{{ d.type === "CREDIT_NOTE" ? "" : money(d.amountPaid) }}</td>
-                <td class="num">{{ d.type === "INVOICE" || d.type === "RECEIPT" ? money(d.balance) : "" }}</td>
-                <td>
+                <td data-label="Date" style="white-space: nowrap">{{ d.issueDate }}</td>
+                <td data-label="Total" class="num">{{ d.totalsEstimated ? "≈ " : "" }}{{ money(d.total) }}</td>
+                <td data-label="Paid" class="num">{{ d.type === "CREDIT_NOTE" ? "" : money(d.amountPaid) }}</td>
+                <td data-label="Balance" class="num">{{ d.type === "INVOICE" || d.type === "RECEIPT" ? money(d.balance) : "" }}</td>
+                <td data-label="Status">
                   <span class="badge" :class="d.status">{{ STATUS_LABELS[d.status] || d.status }}</span>
                   <span v-if="d.legacy" class="badge legacy" title="Created before phase 2; read-only until data cleanup">old</span>
                 </td>

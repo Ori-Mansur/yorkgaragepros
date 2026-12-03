@@ -23,7 +23,7 @@
       <p v-if="loading" class="muted">Loading…</p>
       <section v-else class="section-group">
         <div class="adm-table-wrap">
-          <table class="adm-table">
+          <table class="adm-table cards">
             <thead>
               <tr>
                 <th>Lead source</th>
@@ -37,22 +37,22 @@
             </thead>
             <tbody>
               <tr v-for="r in rows" :key="r.source">
-                <td><strong>{{ r.source }}</strong></td>
-                <td class="num">{{ r.jobs }}</td>
-                <td class="num">{{ money(r.revenue) }}</td>
-                <td class="num">{{ money(r.leadCost) }}</td>
-                <td class="num">{{ money(r.profit) }}<span v-if="r.noCosting" class="muted" title="Jobs without costing count supplier and job costs as $0"> *</span></td>
-                <td class="num">{{ r.jobs ? money(r.leadCost / r.jobs) : "—" }}</td>
-                <td class="num">{{ r.leadCost > 0 ? `$${(r.revenue / r.leadCost).toFixed(2)}` : "—" }}</td>
+                <td data-label="Lead source"><strong>{{ r.source }}</strong></td>
+                <td data-label="Jobs" class="num">{{ r.jobs }}</td>
+                <td data-label="Revenue (before HST)" class="num">{{ money(r.revenue) }}</td>
+                <td data-label="Lead cost" class="num">{{ money(r.leadCost) }}</td>
+                <td data-label="Profit" class="num">{{ money(r.profit) }}<span v-if="r.noCosting" class="muted" title="Jobs without costing count supplier and job costs as $0"> *</span></td>
+                <td data-label="Lead cost per job" class="num">{{ r.jobs ? money(r.leadCost / r.jobs) : "—" }}</td>
+                <td data-label="Revenue per $1 of leads" class="num">{{ r.leadCost > 0 ? `$${(r.revenue / r.leadCost).toFixed(2)}` : "—" }}</td>
               </tr>
               <tr v-if="rows.length">
-                <td><strong>Total</strong></td>
-                <td class="num"><strong>{{ total.jobs }}</strong></td>
-                <td class="num"><strong>{{ money(total.revenue) }}</strong></td>
-                <td class="num"><strong>{{ money(total.leadCost) }}</strong></td>
-                <td class="num"><strong>{{ money(total.profit) }}</strong></td>
-                <td></td>
-                <td></td>
+                <td data-label="Lead source"><strong>Total</strong></td>
+                <td data-label="Jobs" class="num"><strong>{{ total.jobs }}</strong></td>
+                <td data-label="Revenue (before HST)" class="num"><strong>{{ money(total.revenue) }}</strong></td>
+                <td data-label="Lead cost" class="num"><strong>{{ money(total.leadCost) }}</strong></td>
+                <td data-label="Profit" class="num"><strong>{{ money(total.profit) }}</strong></td>
+                <td data-label="Lead cost per job"></td>
+                <td data-label="Revenue per $1 of leads"></td>
               </tr>
               <tr v-else><td colspan="7" class="muted">No jobs in this period.</td></tr>
             </tbody>
