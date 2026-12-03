@@ -25,8 +25,7 @@ initializeApp();
 const OWNER_EMAIL = "orimansur@gmail.com";
 
 // SMSGate account + sendSms() are shared with the document links (sms.js).
-const { SMSGATE_USERNAME, SMSGATE_PASSWORD, normalizePhone, sendSms } = require("./sms.js");
-const OWNER_PHONE = defineSecret("OWNER_PHONE");
+const { SMSGATE_USERNAME, SMSGATE_PASSWORD, OWNER_PHONE, normalizePhone, sendSms } = require("./sms.js");
 
 const LEAD_TYPES = {
   quote_requests: "quote request",
@@ -255,3 +254,6 @@ Object.assign(exports, require("./admin.js"));
 
 // Customer document links (/d/{token}): public page API, admin send, link upkeep.
 Object.assign(exports, require("./docLinks.js"));
+
+// Backups: daily Firestore export + Storage files to a Google bucket and Cloudflare R2.
+Object.assign(exports, require("./backup.js"));

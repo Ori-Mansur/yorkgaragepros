@@ -59,8 +59,10 @@ export function createDb(seed = {}) {
     for (const [k, v] of Object.entries(data)) apply(out, k, v);
     store.set(path, out);
   }
+  const countOf = (pred) => ({ get: async () => ({ data: () => ({ count: [...store.keys()].filter(pred).length }) }) });
   function query(path, filters) {
     return {
+      count: () => countOf((p) => parentOf(p) === path),
       where: (f, op, v) => query(path, [...filters, { f, op, v }]),
       get: async () => {
         const docs = [];
@@ -75,6 +77,7 @@ export function createDb(seed = {}) {
   function collRef(path) {
     return {
       ...query(path, []),
+      id: path.split("/").pop(),
       doc: (id) => docRef(`${path}/${id || `auto${auto++}`}`),
       add: async (data) => {
         const r = docRef(`${path}/auto${auto++}`);
@@ -87,6 +90,8 @@ export function createDb(seed = {}) {
   const db = {
     store,
     collection: (name) => collRef(name),
+    listCollections: async () => [...new Set([...store.keys()].map((p) => p.split("/")[0]))].sort().map((id) => collRef(id)),
+    collectionGroup: (name) => ({ count: () => countOf((p) => p.split("/").length > 2 && p.split("/").slice(-2)[0] === name) }),
     doc: (path) => docRef(path),
     runTransaction: async (fn) => {
       const tx = {

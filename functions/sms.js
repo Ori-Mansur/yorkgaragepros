@@ -5,11 +5,13 @@
  * Secrets (never in code):
  *   firebase functions:secrets:set SMSGATE_USERNAME
  *   firebase functions:secrets:set SMSGATE_PASSWORD
+ *   firebase functions:secrets:set OWNER_PHONE   (lead alerts, backup failures)
  */
 const { defineSecret } = require("firebase-functions/params");
 
 const SMSGATE_USERNAME = defineSecret("SMSGATE_USERNAME");
 const SMSGATE_PASSWORD = defineSecret("SMSGATE_PASSWORD");
+const OWNER_PHONE = defineSecret("OWNER_PHONE");
 
 const SMSGATE_URL = "https://api.sms-gate.app/3rdparty/v1/messages";
 
@@ -41,4 +43,4 @@ async function sendSms(phone, text) {
   return body;
 }
 
-module.exports = { SMSGATE_USERNAME, SMSGATE_PASSWORD, normalizePhone, sendSms };
+module.exports = { SMSGATE_USERNAME, SMSGATE_PASSWORD, OWNER_PHONE, normalizePhone, sendSms };

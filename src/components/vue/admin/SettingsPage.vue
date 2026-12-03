@@ -306,7 +306,69 @@
       <!-- ===== Backups ===== -->
       <section class="section-group">
         <label class="section-label">Backups</label>
-        <p class="muted" style="margin: 0">Daily database and receipt-file backups are set up in the backups phase.</p>
+        <p class="muted" style="margin-top: 0">
+          Every night at 3:30 the whole database and every stored file (receipts, PDFs, photos) are copied to a private Google Cloud bucket
+          and to Cloudflare R2 (off-site). Kept: the last 30 days, one per month for 12 months, and one per year forever. You get a text if
+          a backup fails.
+        </p>
+        <p v-if="!backupList.length" class="muted">No backups yet.</p>
+        <dl v-else class="adm-kv">
+          <dt>Last backup</dt>
+          <dd>
+            {{ when(lastBackup.startedAtISO) }} <span class="badge" :class="badgeOf(lastBackup.status)">{{ statusText(lastBackup.status) }}</span>
+          </dd>
+          <dt>Size</dt>
+          <dd>{{ lastBackup.totalBytes != null ? size(lastBackup.totalBytes) : "—" }}<span v-if="lastBackup.files" class="muted"> · {{ lastBackup.files.count }} files</span></dd>
+          <dt>Copies</dt>
+          <dd>{{ copies(lastBackup) }}</dd>
+          <template v-if="lastBackup.error || lastBackup.r2?.error">
+            <dt>Problem</dt>
+            <dd style="word-break: break-word">{{ lastBackup.error || lastBackup.r2.error }}</dd>
+          </template>
+          <dt>Restore test</dt>
+          <dd v-if="lastTest">
+            {{ when(lastTest.finishedAtISO) }} <span class="badge" :class="badgeOf(lastTest.status)">{{ lastTest.status === "ok" ? "passed" : "failed" }}</span>
+            <span class="muted"> (backup {{ when(idToIso(lastTest.backupId)) }})</span>
+          </dd>
+          <dd v-else class="muted">Not run yet</dd>
+        </dl>
+        <ul v-if="lastTest?.checks?.length" class="muted" style="margin: 8px 0 0; padding-left: 18px; font-size: 13px">
+          <li v-for="c in lastTest.checks" :key="c.name">{{ c.ok ? "✓" : "✗" }} {{ c.name }}: {{ c.detail }}</li>
+        </ul>
+        <div class="adm-row" style="margin-top: 12px">
+          <button class="adm-btn primary" :disabled="busy || !!backupRunning" @click="backupNow">Back up now</button>
+          <button class="adm-btn" :disabled="busy || !!backupRunning || !backupList.some((b) => b.status === 'ok' || b.status === 'partial')" @click="testRestore">
+            Test restore
+          </button>
+          <button class="adm-btn small" :disabled="busy" @click="loadBackups">Refresh</button>
+        </div>
+        <p v-if="backupRunning" class="adm-msg" style="margin: 12px 0 0">{{ backupRunning }} This can take a few minutes; you can leave this page.</p>
+        <p class="muted" style="font-size: 13px">
+          "Test restore" loads the latest backup into a separate temporary database, compares it with the live counts, checks the files in
+          both copies, then deletes the test copy. Live data is never touched.
+        </p>
+        <div v-if="backupList.length" class="adm-table-wrap">
+          <table class="adm-table cards">
+            <thead>
+              <tr>
+                <th>Backup</th>
+                <th>Status</th>
+                <th class="num">Size</th>
+                <th>Copies</th>
+                <th>Kept as</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="b in backupList.slice(0, 10)" :key="b.id">
+                <td><strong>{{ when(b.startedAtISO) }}</strong><span v-if="b.trigger === 'manual'" class="muted"> (manual)</span></td>
+                <td data-label="Status"><span class="badge" :class="badgeOf(b.status)">{{ statusText(b.status) }}</span></td>
+                <td data-label="Size" class="num">{{ b.totalBytes != null ? size(b.totalBytes) : "—" }}</td>
+                <td data-label="Copies">{{ copies(b) }}</td>
+                <td data-label="Kept as">{{ b.deletedAtISO ? "deleted" : (b.keepAs || []).join(", ") || "—" }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   </div>
@@ -314,7 +376,7 @@
 
 <script setup>
 import { computed, inject, onMounted, ref } from "vue";
-import { addDoc, collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { app, db } from "../../../js/firebase.js";
 import { OWNER_EMAIL, currentUser } from "../../../js/adminAuth.js";
@@ -525,7 +587,7 @@ onMounted(() =>
     await loadAdmins();
     vehicles.value = await loadVehicles();
     await buildUpgrades();
-  })
+  }).then(loadBackups)
 );
 
 function applyUpgrades() {
@@ -648,5 +710,65 @@ function revoke(isDry) {
     const res = await fn({ dryRun: isDry });
     dryRun.value = res.data;
   });
+}
+
+// ---- Backups (functions/backup.js writes the records; owner reads them)
+const backupList = ref([]);
+const backupState = ref({});
+const backupRunning = ref("");
+const lastBackup = computed(() => backupList.value[0] || {});
+const lastTest = computed(() => backupState.value.lastRestoreTest || null);
+const when = (isoText) => (isoText ? new Date(isoText).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" }) : "—");
+const idToIso = (id) => (id ? id.replace(/T(\d\d)-(\d\d)-(\d\d)Z$/, "T$1:$2:$3Z") : "");
+const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+const statusText = (s) => ({ ok: "OK", partial: "Google only", failed: "failed", running: "running…" })[s] || s || "—";
+const badgeOf = (s) => ({ ok: "paid", partial: "open", failed: "void", running: "unpaid" })[s] || "";
+const copies = (b) =>
+  b.status === "running" ? "in progress" : b.status === "failed" ? "none" : `Google ✓ · R2 ${b.r2?.ok ? "✓" : "✗"}`;
+
+async function loadBackups() {
+  try {
+    const [list, state] = await Promise.all([
+      getDocs(query(collection(db, "backups"), orderBy("startedAtISO", "desc"), limit(15))),
+      getDoc(doc(db, "backups", "_state")),
+    ]);
+    backupList.value = list.docs.filter((d) => d.id !== "_state").map((d) => ({ id: d.id, ...d.data() }));
+    backupState.value = state.exists() ? state.data() : {};
+  } catch (e) {
+    console.error(e);
+    error.value = `Backups could not be loaded: ${e.message}`;
+  }
+}
+
+async function callBackup(action, label, done) {
+  error.value = "";
+  notice.value = "";
+  backupRunning.value = label;
+  const poll = setInterval(loadBackups, 15000);
+  try {
+    const fn = httpsCallable(getFunctions(app, "northamerica-northeast2"), "backupAdmin", { timeout: 1800000 });
+    const res = await fn({ action });
+    notice.value = done(res.data);
+  } catch (e) {
+    console.error(e);
+    error.value = e.message;
+  } finally {
+    clearInterval(poll);
+    backupRunning.value = "";
+    await loadBackups();
+  }
+}
+function backupNow() {
+  callBackup("now", "Backing up…", (r) =>
+    r.status === "ok"
+      ? `Backup finished (${size(r.totalBytes || 0)}), saved in Google Cloud and R2.`
+      : r.status === "partial"
+        ? "Backup saved in Google Cloud, but the R2 copy failed (see below)."
+        : `Backup failed: ${r.error || "see below"}`
+  );
+}
+function testRestore() {
+  if (!confirm("Run a restore test? The latest backup is loaded into a separate temporary database, checked, then deleted. Live data is not touched.")) return;
+  callBackup("restoreTest", "Testing a restore…", (r) => (r.ok ? "Restore test passed." : "Restore test FAILED. See the checks below."));
 }
 </script>

@@ -92,6 +92,8 @@ export const httpsCallable = (_f, name) => async (data = {}) => {
     const token = own ? own[0].split("/")[1] : `Harness${String(data.docId).padEnd(25, "0").slice(0, 25)}`;
     return { data: { token, hasPostal: true } };
   }
+  if (name === "backupAdmin" && data.action === "now") return { data: { id: "harness", status: "ok", totalBytes: 155612000, r2: { ok: true }, warnings: [] } };
+  if (name === "backupAdmin" && data.action === "restoreTest") return { data: { ok: true, backupId: "2026-12-03T08-30-00Z", checks: [] } };
   if (name === "docLinkAdmin" && data.action === "sendText") return { data: { ok: true, status: "sent", to: data.to } };
   return { data: { total: 0, toAdd: 0, settingsMissing: false, added: 0 } };
 };

@@ -170,6 +170,13 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ---- Backup records (functions/backup.js): written only by Cloud
+    // Functions; the owner reads them on the Settings page.
+    match /backups/{id} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
     // ---- Email/text send log: append-only, per business.
     match /sendLog/{id} {
       allow read: if canBiz(bizOf(resource.data)) || seesAll();
