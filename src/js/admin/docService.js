@@ -598,7 +598,13 @@ function cleanCosting(c) {
     leadPlatformId: String(c.leadPlatformId || "").trim(),
     leadUrl: String(c.leadUrl || "").trim(),
     leadCost: num(c.leadCost) ?? 0,
-    jobCosts: (c.jobCosts || []).map((j) => ({ label: String(j.label || ""), amount: num(j.amount) ?? 0, per: j.per === "job" ? "job" : "door" })),
+    jobCosts: (c.jobCosts || []).map((j) => ({
+      label: String(j.label || ""),
+      amount: num(j.amount) ?? 0,
+      per: j.per === "job" ? "job" : "door",
+      // Expense category that replaces this estimate on the job (Pricing).
+      ...(j.categoryCode !== undefined ? { categoryCode: String(j.categoryCode || "") } : {}),
+    })),
     lines: (c.lines || []).map((l) => ({
       cost: num(l.cost),
       kind: l.kind || "",

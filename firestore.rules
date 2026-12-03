@@ -210,11 +210,18 @@ service cloud.firestore {
         && bizOf(request.resource.data) == bizOf(resource.data);
     }
 
-    // ---- Odometer readings per business-year: mileageYears/{bizId}_{year}.
-    match /mileageYears/{id} {
-      allow read: if canBiz(id.split('_')[0]);
-      allow create, update: if canBiz(id.split('_')[0]) && stamped()
-        && bizOf(request.resource.data) == id.split('_')[0];
+    // ---- Vehicles, shared by all businesses: any admin can read (to tag
+    // trips); the owner manages the list. Never deleted (mark inactive).
+    match /vehicles/{id} {
+      allow read: if isAdmin();
+      allow create, update: if isOwner() && stamped();
+      allow delete: if false;
+    }
+
+    // ---- Odometer readings per vehicle and year: vehicleYears/{vehicleId}_{year}.
+    match /vehicleYears/{id} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && stamped();
       allow delete: if false;
     }
 

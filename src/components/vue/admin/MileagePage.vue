@@ -4,53 +4,76 @@
       <header class="header">
         <div class="brand">
           <h2>Mileage</h2>
-          <span class="sub-brand">{{ business.name }} logbook</span>
+          <span class="sub-brand">{{ business.name }} logbook · vehicles are shared by all businesses</span>
         </div>
-        <button class="adm-btn primary" @click="openForm(null)">+ Trip</button>
+        <button class="adm-btn primary" :disabled="!activeVehicles.length" @click="openForm(null)">+ Trip</button>
       </header>
 
       <p v-if="error" class="adm-msg bad">{{ error }}</p>
       <p v-if="notice" class="adm-msg good">{{ notice }}</p>
+      <p v-if="!loading && !activeVehicles.length" class="adm-msg">
+        No vehicles yet. {{ access.owner ? "Add them in Settings > Vehicles." : "Ask the owner to add them in Settings > Vehicles." }}
+      </p>
 
       <section class="section-group">
-        <label class="section-label">Year</label>
         <div class="grid-layout">
           <label class="input-wrapper">
             <span class="field-hint">Year</span>
-            <select v-model.number="year">
-              <option v-for="y in years" :key="y" :value="y">{{ y }}</option>
-            </select>
+            <select v-model.number="year"><option v-for="y in years" :key="y" :value="y">{{ y }}</option></select>
           </label>
-          <label class="input-wrapper"><span class="field-hint">Odometer, start of year (km)</span><input type="number" inputmode="numeric" v-model="yearDoc.startOdometer" /></label>
-          <label class="input-wrapper"><span class="field-hint">Odometer, end of year (km)</span><input type="number" inputmode="numeric" v-model="yearDoc.endOdometer" /></label>
-          <label class="input-wrapper"><span class="field-hint">Estimate rate ($/km)</span><input type="number" inputmode="decimal" step="0.01" v-model="yearDoc.estimateRate" placeholder="e.g. CRA rate" /></label>
         </div>
-        <button class="adm-btn" style="margin-top: 10px" :disabled="busy" @click="saveYear">Save {{ year }} readings</button>
-        <div class="summary-card" style="margin-top: 14px">
-          <div class="summary-row"><span>Business km (logbook)</span><span>{{ km(summary.businessKm) }}</span></div>
-          <div class="summary-row"><span>Total km driven (odometer)</span><span>{{ summary.totalKm == null ? "enter both readings" : km(summary.totalKm) }}</span></div>
-          <div class="summary-row total-row"><span>Business use</span><span class="total-amount">{{ summary.businessPct == null ? "—" : `${summary.businessPct}%` }}</span></div>
-          <div class="summary-row">
-            <span>Per-km figure <span class="badge unknown">estimate only</span></span>
-            <span>{{ summary.estimate == null ? "enter a rate" : money(summary.estimate) }}</span>
-          </div>
-        </div>
-        <p class="muted" style="font-size: 12px">
-          The per-km figure is only an estimate (business km x the rate you enter). Self-employed vehicle costs are usually claimed as actual
-          costs x business-use %; your accountant decides the method.
-        </p>
       </section>
 
+      <!-- one card per vehicle: odometer, business-use % -->
+      <section class="section-group" v-for="v in activeVehicles.filter((x) => yearDocs[x.id])" :key="v.id">
+        <label class="section-label">{{ v.name }}{{ v.plate ? ` · ${v.plate}` : "" }}{{ v.make ? ` · ${[v.year, v.make, v.model].filter(Boolean).join(" ")}` : "" }}</label>
+        <div class="grid-layout">
+          <label class="input-wrapper"><span class="field-hint">Odometer, start of {{ year }} (km)</span><input type="number" inputmode="numeric" v-model="yearDocs[v.id].startOdometer" /></label>
+          <label class="input-wrapper"><span class="field-hint">Odometer, end of {{ year }} (km)</span><input type="number" inputmode="numeric" v-model="yearDocs[v.id].endOdometer" /></label>
+          <label class="input-wrapper"><span class="field-hint">Estimate rate ($/km)</span><input type="number" inputmode="decimal" step="0.01" v-model="yearDocs[v.id].estimateRate" placeholder="e.g. CRA rate" /></label>
+        </div>
+        <button class="adm-btn" style="margin-top: 10px" :disabled="busy" @click="saveYear(v)">Save {{ v.name }} {{ year }} readings</button>
+        <div class="summary-card" style="margin-top: 14px">
+          <div class="summary-row"><span>Total km driven (odometer)</span><span>{{ summaries[v.id].totalKm == null ? "enter both readings" : km(summaries[v.id].totalKm) }}</span></div>
+          <template v-if="seesAll">
+            <div class="summary-row" v-for="(k, bizId) in summaries[v.id].byBiz" :key="bizId">
+              <span>Business km · {{ businesses[bizId]?.name || "other" }}</span>
+              <span>{{ km(k) }}<template v-if="summaries[v.id].byBizPct[bizId] != null"> ({{ summaries[v.id].byBizPct[bizId] }}%)</template></span>
+            </div>
+            <div class="summary-row"><span>Personal km logged</span><span>{{ km(summaries[v.id].personalLogged) }}</span></div>
+            <div class="summary-row total-row">
+              <span>Business use, all businesses</span>
+              <span class="total-amount">{{ summaries[v.id].businessPct == null ? "—" : `${summaries[v.id].businessPct}%` }}</span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="summary-row total-row">
+              <span>{{ business.name }} business km</span>
+              <span class="total-amount">{{ km(summaries[v.id].byBiz[business.id] || 0) }}<template v-if="summaries[v.id].byBizPct[business.id] != null"> ({{ summaries[v.id].byBizPct[business.id] }}%)</template></span>
+            </div>
+          </template>
+          <div class="summary-row">
+            <span>Per-km figure <span class="badge unknown">estimate only</span></span>
+            <span>{{ summaries[v.id].estimate == null ? "enter a rate" : money(summaries[v.id].estimate) }}</span>
+          </div>
+        </div>
+      </section>
+      <p class="muted" style="font-size: 12px">
+        Business use = business km (all businesses) / total km on the odometer. The per-km figure is only an estimate (business km x your
+        rate); self-employed vehicle costs are usually claimed as actual costs x business-use %. Your accountant decides the method.
+      </p>
+
       <section class="section-group">
-        <label class="section-label">{{ yearTrips.length }} trip(s) in {{ year }}</label>
+        <label class="section-label">{{ yearTrips.length }} {{ business.name }} trip(s) in {{ year }}</label>
         <div class="adm-table-wrap">
           <table class="adm-table cards">
-            <thead><tr><th>Date</th><th>From → To</th><th class="num">Km</th><th>Purpose</th><th>Job</th><th>Type</th><th></th></tr></thead>
+            <thead><tr><th>Date</th><th>Vehicle</th><th>From → To</th><th class="num">Km</th><th>Purpose</th><th>Job</th><th>Type</th><th></th></tr></thead>
             <tbody>
-              <tr v-if="loading"><td colspan="7" class="muted">Loading…</td></tr>
-              <tr v-else-if="!yearTrips.length"><td colspan="7" class="muted">No trips in {{ year }} yet.</td></tr>
+              <tr v-if="loading"><td colspan="8" class="muted">Loading…</td></tr>
+              <tr v-else-if="!yearTrips.length"><td colspan="8" class="muted">No trips in {{ year }} yet.</td></tr>
               <tr v-for="t in yearTrips" :key="t.id">
                 <td data-label="Date" style="white-space: nowrap">{{ t.date }}</td>
+                <td data-label="Vehicle">{{ t.vehicleName || vehicleName(t.vehicleId) || "—" }}</td>
                 <td data-label="From → To">{{ t.from || "—" }} → {{ t.to || "—" }}</td>
                 <td data-label="Km" class="num">{{ km(t.km) }}</td>
                 <td data-label="Purpose">{{ t.purpose || "—" }}</td>
@@ -58,7 +81,7 @@
                   <a v-if="t.jobId" :href="link(`documents/${t.jobId}/`)" style="color: #fcd34d">{{ t.jobNumber || "job" }}</a>
                   <span v-else class="muted">—</span>
                 </td>
-                <td data-label="Type"><span class="badge" :class="t.isBusiness === false ? 'unknown' : 'paid'">{{ t.isBusiness === false ? "Personal" : "Business" }}</span></td>
+                <td data-label="Type"><span class="badge" :class="t.isBusiness === false ? 'unknown' : 'paid'">{{ t.isBusiness === false ? "Personal" : business.name }}</span></td>
                 <td>
                   <div class="adm-row">
                     <button class="adm-btn small" @click="openForm(t)">Edit</button>
@@ -74,21 +97,33 @@
 
     <div v-if="form" class="adm-dialog" @click.self="form = null">
       <div class="adm-stack">
-        <h3>{{ form.id ? "Edit trip" : "New trip" }} · {{ business.name }}</h3>
+        <h3>{{ form.id ? "Edit trip" : "New trip" }}</h3>
         <div class="grid-layout">
+          <label class="input-wrapper">
+            <span class="field-hint">Vehicle</span>
+            <select v-model="form.vehicleId">
+              <option v-for="v in activeVehicles" :key="v.id" :value="v.id">{{ v.name }}{{ v.plate ? ` (${v.plate})` : "" }}</option>
+            </select>
+          </label>
+          <label class="input-wrapper">
+            <span class="field-hint">Trip for</span>
+            <select v-model="form.isBusiness">
+              <option :value="true">{{ business.name }} (business)</option>
+              <option :value="false">Personal</option>
+            </select>
+          </label>
           <label class="input-wrapper"><span class="field-hint">Date</span><input type="date" v-model="form.date" /></label>
           <label class="input-wrapper"><span class="field-hint">Km</span><input type="number" inputmode="decimal" step="0.1" v-model.number="form.km" /></label>
           <label class="input-wrapper"><span class="field-hint">From</span><input v-model="form.from" placeholder="e.g. Home" /></label>
           <label class="input-wrapper"><span class="field-hint">To</span><input v-model="form.to" placeholder="e.g. Customer, supplier" /></label>
           <label class="input-wrapper span-all"><span class="field-hint">Purpose</span><input v-model="form.purpose" placeholder="e.g. Install, pick up door" /></label>
-          <label class="input-wrapper">
+          <label class="input-wrapper" v-if="form.isBusiness">
             <span class="field-hint">Job (optional)</span>
             <select v-model="form.jobId">
               <option value="">No job (e.g. supplier run)</option>
               <option v-for="j in jobs" :key="j.id" :value="j.id">{{ j.label }}</option>
             </select>
           </label>
-          <label class="adm-row" style="font-size: 14px; gap: 8px"><input type="checkbox" v-model="form.isBusiness" /> Business trip</label>
         </div>
         <p v-if="dlgError" class="adm-msg bad">{{ dlgError }}</p>
         <div class="adm-row">
@@ -103,17 +138,20 @@
 <script setup>
 import { computed, inject, onMounted, ref, watch } from "vue";
 import { listDocuments } from "../../../js/admin/docService.js";
-import { loadMileageYear, loadTrips, saveMileageYear, saveTrip, voidTrip } from "../../../js/admin/expenses.js";
+import { loadTrips, loadVehicleTrips, loadVehicleYear, loadVehicles, saveTrip, saveVehicleYear, voidTrip } from "../../../js/admin/expenses.js";
 import { mileageYear } from "../../../js/admin/bookkeeping.js";
 import { money, todayISO } from "../../../js/admin/money.js";
 
-const { business, link } = inject("admin");
+const { business, businesses, link, access } = inject("admin");
+const seesAll = computed(() => access.value.owner || access.value.all);
 const now = new Date().getFullYear();
 const years = [now, now - 1, now - 2];
 const year = ref(now);
-const trips = ref([]);
+const trips = ref([]); // this business
+const vehicleTrips = ref({}); // vehicleId -> all businesses' trips (owner)
+const vehicles = ref([]);
+const yearDocs = ref({});
 const jobs = ref([]);
-const yearDoc = ref({ startOdometer: "", endOdometer: "", estimateRate: "" });
 const loading = ref(true);
 const busy = ref(false);
 const error = ref("");
@@ -122,21 +160,36 @@ const dlgError = ref("");
 const form = ref(null);
 
 const km = (v) => `${Number(v || 0).toLocaleString("en-CA", { maximumFractionDigits: 1 })} km`;
-const yearTrips = computed(() => trips.value.filter((t) => !t.voided && String(t.date).startsWith(String(year.value))));
-const summary = computed(() => mileageYear(yearTrips.value, yearDoc.value));
+const inYear = (t) => !t.voided && String(t.date).startsWith(String(year.value));
+const activeVehicles = computed(() => vehicles.value.filter((v) => v.active !== false));
+const vehicleName = (id) => vehicles.value.find((v) => v.id === id)?.name;
+const yearTrips = computed(() => trips.value.filter(inYear));
+const summaries = computed(() =>
+  Object.fromEntries(
+    activeVehicles.value.map((v) => {
+      const list = seesAll.value ? vehicleTrips.value[v.id] || [] : trips.value.filter((t) => t.vehicleId === v.id);
+      return [v.id, mileageYear(list.filter(inYear), yearDocs.value[v.id] || {})];
+    })
+  )
+);
 
-async function loadYear() {
-  const y = await loadMileageYear(business.value.id, year.value);
-  yearDoc.value = { startOdometer: y.startOdometer ?? "", endOdometer: y.endOdometer ?? "", estimateRate: y.estimateRate ?? "" };
+async function loadYears() {
+  const docs = await Promise.all(activeVehicles.value.map((v) => loadVehicleYear(v.id, year.value)));
+  yearDocs.value = Object.fromEntries(activeVehicles.value.map((v, i) => [v.id, { startOdometer: docs[i].startOdometer ?? "", endOdometer: docs[i].endOdometer ?? "", estimateRate: docs[i].estimateRate ?? "" }]));
 }
 async function load() {
   try {
-    const [t, docs] = await Promise.all([loadTrips(business.value.id), listDocuments(business.value)]);
+    const [t, docs, vs] = await Promise.all([loadTrips(business.value.id), listDocuments(business.value), loadVehicles()]);
     trips.value = t;
+    vehicles.value = vs;
     jobs.value = docs
       .filter((d) => ["INVOICE", "RECEIPT", "QUOTE"].includes(d.type) && d.status !== "void" && !d.legacy)
       .map((d) => ({ id: d.id, number: d.number, label: `${d.number} · ${d.billTo?.clientName || ""}` }));
-    await loadYear();
+    if (seesAll.value) {
+      const all = await Promise.all(activeVehicles.value.map((v) => loadVehicleTrips(v.id)));
+      vehicleTrips.value = Object.fromEntries(activeVehicles.value.map((v, i) => [v.id, all[i]]));
+    }
+    await loadYears();
   } catch (e) {
     error.value = e.message;
   } finally {
@@ -144,19 +197,23 @@ async function load() {
   }
 }
 onMounted(load);
-watch(year, () => loadYear().catch((e) => (error.value = e.message)));
+watch(year, () => loadYears().catch((e) => (error.value = e.message)));
 
 function openForm(t) {
   dlgError.value = "";
-  form.value = t ? { ...t, jobId: t.jobId || "" } : { date: todayISO(), km: "", from: "", to: "", purpose: "", jobId: "", isBusiness: true };
+  const lastVehicle = trips.value.find((x) => x.vehicleId && activeVehicles.value.some((v) => v.id === x.vehicleId))?.vehicleId;
+  form.value = t
+    ? { ...t, jobId: t.jobId || "", isBusiness: t.isBusiness !== false }
+    : { date: todayISO(), km: "", from: "", to: "", purpose: "", jobId: "", isBusiness: true, vehicleId: lastVehicle || activeVehicles.value[0]?.id || "" };
 }
 
 async function save() {
   busy.value = true;
   dlgError.value = "";
   try {
-    const job = jobs.value.find((j) => j.id === form.value.jobId);
-    await saveTrip(business.value.id, { ...form.value, jobId: form.value.jobId || null, jobNumber: job?.number || "" });
+    const f = form.value;
+    const job = f.isBusiness ? jobs.value.find((j) => j.id === f.jobId) : null;
+    await saveTrip(business.value.id, { ...f, jobId: job?.id || null, jobNumber: job?.number || "", vehicleName: vehicleName(f.vehicleId) || "" });
     form.value = null;
     notice.value = "Trip saved.";
     await load();
@@ -167,11 +224,11 @@ async function save() {
   }
 }
 
-async function saveYear() {
+async function saveYear(v) {
   busy.value = true;
   try {
-    await saveMileageYear(business.value.id, year.value, yearDoc.value);
-    notice.value = `${year.value} readings saved.`;
+    await saveVehicleYear(v.id, year.value, yearDocs.value[v.id]);
+    notice.value = `${v.name} ${year.value} readings saved.`;
   } catch (e) {
     error.value = e.message;
   } finally {

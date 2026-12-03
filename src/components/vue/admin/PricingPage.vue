@@ -159,14 +159,27 @@
       <!-- ===== Job + lead costs ===== -->
       <section class="section-group" v-if="pricing">
         <label class="section-label">Internal job costs</label>
-        <div v-for="(j, i) in pricing.jobCosts" :key="i" class="adm-row" style="margin-bottom: 8px; flex-wrap: nowrap">
-          <input v-model="j.label" placeholder="e.g. Trailer / delivery" />
-          <input type="number" step="0.01" v-model.number="j.amount" style="width: 110px" />
-          <select v-model="j.per" style="width: 130px">
-            <option value="door">per door</option>
-            <option value="job">per job</option>
-          </select>
-          <button class="remove-btn" @click="pricing.jobCosts.splice(i, 1)" title="Remove">✕</button>
+        <p class="muted" style="font-size: 12px; margin-top: 0">
+          Each estimate is replaced automatically on a job when you enter an actual expense for that job in the category chosen here, so it is
+          never counted twice.
+        </p>
+        <div v-for="(j, i) in pricing.jobCosts" :key="i" class="summary-card" style="margin-bottom: 10px">
+          <div class="grid-layout">
+            <label class="input-wrapper"><span class="field-hint">Job cost</span><input v-model="j.label" placeholder="e.g. Trailer / delivery" /></label>
+            <label class="input-wrapper"><span class="field-hint">Estimate ($)</span><input type="number" inputmode="decimal" step="0.01" v-model.number="j.amount" /></label>
+            <label class="input-wrapper">
+              <span class="field-hint">Per</span>
+              <select v-model="j.per"><option value="door">per door</option><option value="job">per job</option></select>
+            </label>
+            <label class="input-wrapper">
+              <span class="field-hint">Replaced by expenses in</span>
+              <select :value="j.categoryCode ?? guessJobCostCode(j.label)" @change="j.categoryCode = $event.target.value">
+                <option value="">(nothing: always the estimate)</option>
+                <option v-for="c in categories.filter((x) => x.code)" :key="c.code" :value="c.code">{{ c.code }} {{ c.name }}</option>
+              </select>
+            </label>
+          </div>
+          <button class="remove-btn" style="margin-top: 8px" @click="pricing.jobCosts.splice(i, 1)" title="Remove">✕</button>
         </div>
         <button class="add-btn" @click="pricing.jobCosts.push({ label: '', amount: 0, per: 'job' })">+ ADD JOB COST</button>
 
@@ -199,11 +212,13 @@ import {
   suggestedPrice,
 } from "../../../js/admin/pricing.js";
 import { money, round2 } from "../../../js/admin/money.js";
+import { categoriesOf, guessJobCostCode } from "../../../js/admin/bookkeeping.js";
 
 // Current business (from the URL, resolved by AdminGate); its features decide the sections.
 const { business } = inject("admin");
 const bizId = computed(() => business.value.id);
 const features = computed(() => business.value.features || {});
+const categories = computed(() => categoriesOf(business.value));
 const presets = ref([]);
 const pricing = ref(null);
 const drafts = ref({}); // preset id -> cost being edited (string)

@@ -51,8 +51,9 @@
             </table>
           </div>
           <p class="muted" style="font-size: 12px">
-            Expenses and HST paid count only the business part of each receipt (void ones excluded). Net profit = revenue before HST minus
-            expenses; partner payouts are shown separately for your accountant. Mileage is business km from each logbook.
+            Expenses and HST paid count only the business part of each receipt (void ones excluded). Net profit (before partner share) =
+            revenue before HST minus expenses. My share = that minus partner payouts made in the period. Both are shown; your accountant
+            decides how the partner share is reported. Mileage is business km from each logbook.
           </p>
         </section>
 
@@ -68,7 +69,8 @@
                   <th class="num">Payments received</th>
                   <th class="num">Expenses</th>
                   <th class="num">HST paid</th>
-                  <th class="num">Net profit</th>
+                  <th class="num">Net profit (before partner share)</th>
+                  <th class="num">My share (after payouts)</th>
                   <th class="num">Mileage</th>
                 </tr>
               </thead>
@@ -80,7 +82,8 @@
                   <td data-label="Payments received" class="num">{{ money(m.received) }}</td>
                   <td data-label="Expenses" class="num">{{ money(m.expenses) }}</td>
                   <td data-label="HST paid" class="num">{{ money(m.hstPaid) }}</td>
-                  <td data-label="Net profit" class="num">{{ money(m.revenue - m.expenses) }}</td>
+                  <td data-label="Net profit (before partner share)" class="num">{{ money(m.revenue - m.expenses) }}</td>
+                  <td data-label="My share (after payouts)" class="num">{{ money(m.revenue - m.expenses - m.payouts) }}</td>
                   <td data-label="Mileage" class="num">{{ m.km.toLocaleString("en-CA") }} km</td>
                 </tr>
                 <tr>
@@ -90,7 +93,8 @@
                   <td data-label="Payments received" class="num"><strong>{{ money(monthTotal.received) }}</strong></td>
                   <td data-label="Expenses" class="num"><strong>{{ money(monthTotal.expenses) }}</strong></td>
                   <td data-label="HST paid" class="num"><strong>{{ money(monthTotal.hstPaid) }}</strong></td>
-                  <td data-label="Net profit" class="num"><strong>{{ money(monthTotal.revenue - monthTotal.expenses) }}</strong></td>
+                  <td data-label="Net profit (before partner share)" class="num"><strong>{{ money(monthTotal.revenue - monthTotal.expenses) }}</strong></td>
+                  <td data-label="My share (after payouts)" class="num"><strong>{{ money(monthTotal.revenue - monthTotal.expenses - monthTotal.payouts) }}</strong></td>
                   <td data-label="Mileage" class="num"><strong>{{ monthTotal.km.toLocaleString("en-CA") }} km</strong></td>
                 </tr>
               </tbody>
@@ -131,8 +135,9 @@ const ROWS = [
   { key: "tips", label: "Tips received" },
   { key: "expenses", label: "Expenses (before HST)" },
   { key: "hstPaid", label: "HST paid on expenses (ITCs)" },
-  { key: "net", label: "Net profit" },
+  { key: "net", label: "Net profit (before partner share)" },
   { key: "partnerPayouts", label: "Partner payouts" },
+  { key: "myShare", label: "My share (after partner payouts)" },
   { key: "outstanding", label: "Outstanding (today)" },
   { key: "mileage", label: "Mileage (business km)", km: true },
 ];
@@ -173,7 +178,10 @@ const totals = computed(() => {
   }
   for (const t of trips.value) if (!t.voided && t.isBusiness !== false && inRange(t.date)) add(t.bizId, "mileage", Number(t.km) || 0);
   for (const p of payouts.value) if (!p.voided && inRange(p.date)) add(p.bizId, "partnerPayouts", Number(p.amount) || 0);
-  for (const id of Object.keys(out)) out[id].net = round2((out[id].revenue || 0) - (out[id].expenses || 0));
+  for (const id of Object.keys(out)) {
+    out[id].net = round2((out[id].revenue || 0) - (out[id].expenses || 0));
+    out[id].myShare = round2(out[id].net - (out[id].partnerPayouts || 0));
+  }
   return out;
 });
 
@@ -184,7 +192,7 @@ const months = computed(() => {
   if (isNaN(start) || isNaN(end) || start > end) return rows;
   for (let d = new Date(start.getFullYear(), start.getMonth(), 1); d <= end; d.setMonth(d.getMonth() + 1)) {
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    rows.push({ key, label: d.toLocaleString("en-CA", { month: "long", year: "numeric" }), revenue: 0, hst: 0, received: 0, expenses: 0, hstPaid: 0, km: 0 });
+    rows.push({ key, label: d.toLocaleString("en-CA", { month: "long", year: "numeric" }), revenue: 0, hst: 0, received: 0, expenses: 0, hstPaid: 0, km: 0, payouts: 0 });
   }
   const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
   const mine = (bizId) => !scope.value || bizId === scope.value;
@@ -209,6 +217,10 @@ const months = computed(() => {
     const r = !t.voided && t.isBusiness !== false && inRange(t.date) && mine(t.bizId) && byKey[String(t.date).slice(0, 7)];
     if (r) r.km = round2(r.km + (Number(t.km) || 0));
   }
+  for (const p of payouts.value) {
+    const r = !p.voided && inRange(p.date) && mine(p.bizId) && byKey[String(p.date).slice(0, 7)];
+    if (r) r.payouts = round2(r.payouts + (Number(p.amount) || 0));
+  }
   return rows;
 });
 const monthTotal = computed(() =>
@@ -220,8 +232,9 @@ const monthTotal = computed(() =>
       expenses: round2(t.expenses + m.expenses),
       hstPaid: round2(t.hstPaid + m.hstPaid),
       km: round2(t.km + m.km),
+      payouts: round2(t.payouts + m.payouts),
     }),
-    { revenue: 0, hst: 0, received: 0, expenses: 0, hstPaid: 0, km: 0 }
+    { revenue: 0, hst: 0, received: 0, expenses: 0, hstPaid: 0, km: 0, payouts: 0 }
   )
 );
 

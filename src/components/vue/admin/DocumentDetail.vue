@@ -110,12 +110,15 @@
           </div>
           <div class="summary-card" style="margin-top: 12px">
             <div class="summary-row"><span>Revenue before HST (after discount{{ d.creditTotal > 0 ? ", less credits" : "" }})</span><span>{{ money(jp.revenue) }}</span></div>
-            <div class="summary-row">
-              <span>Supplier costs <span class="badge" :class="jp.usedActual ? 'paid' : 'unknown'">{{ jp.usedActual ? "actual, from expenses" : "estimate" }}</span></span>
-              <span>-{{ money(jp.supplier) }}</span>
+            <!-- each cost: the actual expenses replace the estimate when entered (never both) -->
+            <div class="summary-row" v-for="l in jp.lines.filter((x) => x.amount || x.estimate)" :key="l.label">
+              <span>
+                {{ l.label }}
+                <span class="badge" :class="l.used === 'actual' ? 'paid' : 'unknown'">{{ l.used === "actual" ? "actual" : "estimate" }}</span>
+                <span v-if="l.used === 'actual' && l.estimate" class="muted" style="font-size: 11px"> (estimate {{ money(l.estimate) }} dropped)</span>
+              </span>
+              <span>-{{ money(l.amount) }}</span>
             </div>
-            <div class="summary-row"><span>Job costs</span><span>-{{ money(jp.jobCosts) }}</span></div>
-            <div class="summary-row"><span>Lead cost</span><span>-{{ money(jp.leadCost) }}</span></div>
             <div class="summary-row" v-if="jp.subcontractors"><span>Subcontractors</span><span>-{{ money(jp.subcontractors) }}</span></div>
             <div class="summary-row" v-if="jp.partnerShare"><span>Partner share ({{ jp.partnerName }}, {{ jp.partnerPct }}%)</span><span>-{{ money(jp.partnerShare) }}</span></div>
             <div class="summary-row total-row">
@@ -373,7 +376,7 @@ import {
 } from "../../../js/admin/docService.js";
 import { inject } from "vue";
 import { loadJobExpenses, loadJobTrips, saveJobDates } from "../../../js/admin/expenses.js";
-import { DEFAULT_WARRANTY_MONTHS, businessPart, expenseTotals, jobProfit, warrantyEnd } from "../../../js/admin/bookkeeping.js";
+import { DEFAULT_WARRANTY_MONTHS, businessPart, expenseTotals, guessJobCostCode, jobProfit, warrantyEnd } from "../../../js/admin/bookkeeping.js";
 import { computeProfit, leadSourcesOf, loadPricing } from "../../../js/admin/pricing.js";
 import { buildDocumentPdf, buildPaymentReceiptPdf, pdfBlob } from "../../../js/admin/pdf.js";
 import { defaultEmail, deliveryState, sendPdfEmail } from "../../../js/admin/mail.js";
@@ -412,9 +415,15 @@ const jobKm = computed(() => jobTrips.value.filter((t) => !t.voided && t.isBusin
 const jp = computed(() =>
   jobProfit({
     doc: d.value,
-    costing: { leadCost: cost.value.leadCost, summary: { goodsCost: profit.value.goodsCost, jobCostTotal: profit.value.jobCostTotal } },
+    costing: { leadCost: cost.value.leadCost, summary: { goodsCost: profit.value.goodsCost, jobCostTotal: profit.value.jobCostTotal, doors: profit.value.doors } },
     expenses: jobExpenses.value,
     partner: cost.value.partner,
+    // Each job cost line for the whole job, with the expense category that replaces it.
+    jobCostLines: (cost.value.jobCosts || []).map((j) => ({
+      label: j.label,
+      amount: (Number(j.amount) || 0) * (j.per === "door" ? Math.max(profit.value.doors, 1) : 1),
+      categoryCode: j.categoryCode ?? guessJobCostCode(j.label),
+    })),
   })
 );
 const perDoor = computed(() => (profit.value.doors ? Math.round((jp.value.beforePartner / profit.value.doors) * 100) / 100 : 0));

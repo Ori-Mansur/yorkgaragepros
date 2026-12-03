@@ -148,6 +148,42 @@
         </div>
       </section>
 
+      <!-- ===== Vehicles (shared by all businesses) ===== -->
+      <section class="section-group">
+        <label class="section-label">Vehicles</label>
+        <p class="muted" style="margin-top: 0">Shared by all businesses. Each trip records its vehicle; odometer readings and business-use % are per vehicle (Mileage).</p>
+        <div class="adm-table-wrap">
+          <table class="adm-table cards">
+            <thead><tr><th>Vehicle</th><th>Plate</th><th>Year / make / model</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              <tr v-if="!vehicles.length"><td colspan="5" class="muted">No vehicles yet.</td></tr>
+              <tr v-for="v in vehicles" :key="v.id">
+                <td data-label="Vehicle"><strong>{{ v.name }}</strong></td>
+                <td data-label="Plate">{{ v.plate || "—" }}</td>
+                <td data-label="Year / make / model">{{ [v.year, v.make, v.model].filter(Boolean).join(" ") || "—" }}</td>
+                <td data-label="Status"><span class="badge" :class="v.active === false ? 'void' : 'paid'">{{ v.active === false ? "Inactive" : "Active" }}</span></td>
+                <td><button class="adm-btn small" @click="vehicleForm = { ...v }">Edit</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button class="add-btn" style="margin-top: 12px" @click="vehicleForm = { name: '', plate: '', year: '', make: '', model: '', active: true }">+ ADD VEHICLE</button>
+        <div v-if="vehicleForm" class="summary-card adm-stack" style="margin-top: 12px">
+          <div class="grid-layout">
+            <label class="input-wrapper"><span class="field-hint">Name</span><input v-model="vehicleForm.name" placeholder="e.g. Work van" /></label>
+            <label class="input-wrapper"><span class="field-hint">Plate</span><input v-model="vehicleForm.plate" /></label>
+            <label class="input-wrapper"><span class="field-hint">Year</span><input v-model="vehicleForm.year" inputmode="numeric" /></label>
+            <label class="input-wrapper"><span class="field-hint">Make</span><input v-model="vehicleForm.make" /></label>
+            <label class="input-wrapper"><span class="field-hint">Model</span><input v-model="vehicleForm.model" /></label>
+          </div>
+          <label class="adm-row" style="font-size: 14px; gap: 8px"><input type="checkbox" v-model="vehicleForm.active" /> Active</label>
+          <div class="adm-row">
+            <button class="adm-btn primary" :disabled="busy" @click="saveVeh">Save vehicle</button>
+            <button class="adm-btn" @click="vehicleForm = null">Cancel</button>
+          </div>
+        </div>
+      </section>
+
       <!-- ===== Email account ===== -->
       <section class="section-group">
         <label class="section-label">Email account</label>
@@ -250,6 +286,7 @@ import {
 import { DOC_TYPES } from "../../../js/admin/money.js";
 import { getDoc } from "firebase/firestore";
 import { deliveryState, sendTestEmail } from "../../../js/admin/mail.js";
+import { loadVehicles, saveVehicle } from "../../../js/admin/expenses.js";
 import { LEAD_SOURCES } from "../../../js/admin/pricing.js";
 import { T2125_CATEGORIES } from "../../../js/admin/bookkeeping.js";
 
@@ -264,6 +301,15 @@ const legacyCount = ref(0);
 const legacyOwner = ref("");
 const busy = ref(false);
 const smtpAccount = ref("");
+const vehicles = ref([]);
+const vehicleForm = ref(null);
+async function saveVeh() {
+  const ok = await run(() => saveVehicle(vehicleForm.value), `${vehicleForm.value.name} saved.`);
+  if (ok) {
+    vehicleForm.value = null;
+    vehicles.value = await loadVehicles();
+  }
+}
 const testTo = ref("");
 const testState = ref(null);
 const partnersText = computed({
@@ -377,6 +423,7 @@ onMounted(() =>
     const e = await getDoc(doc(db, "settings", "email"));
     smtpAccount.value = e.exists() ? e.data().smtpAccount || "" : "";
     await loadAdmins();
+    vehicles.value = await loadVehicles();
     await buildUpgrades();
   })
 );

@@ -118,24 +118,50 @@ export async function saveTrip(bizId, t) {
     jobId: t.jobId || null,
     jobNumber: t.jobNumber || "",
     isBusiness: t.isBusiness !== false,
+    // The vehicle driven (vehicles are shared by all businesses).
+    vehicleId: t.vehicleId || null,
+    vehicleName: t.vehicleName || "",
   };
+  if (!data.vehicleId) throw new Error("Choose the vehicle.");
   if (t.id) await updateDoc(doc(db, "mileage", t.id), stamp(data));
   else await addDoc(collection(db, "mileage"), created(data));
 }
 export const voidTrip = (id, reason) => voidRecord("mileage", id, reason);
 
-/** Odometer readings and estimate rate for one business-year: mileageYears/{bizId}_{year}. */
-export async function loadMileageYear(bizId, year) {
-  const s = await getDoc(doc(db, "mileageYears", `${bizId}_${year}`));
-  return s.exists() ? s.data() : { bizId, year: Number(year), startOdometer: "", endOdometer: "", estimateRate: "" };
+// ---------------------------------------------------------------- vehicles (global)
+
+/** Vehicles shared by all businesses (Settings > Vehicles). Any admin can read. */
+export async function loadVehicles() {
+  const s = await getDocs(collection(db, "vehicles"));
+  return rows(s).sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
-export async function saveMileageYear(bizId, year, y) {
+
+/** Owner only (rules). */
+export async function saveVehicle(v) {
+  const name = String(v.name || "").trim();
+  if (!name) throw new Error("Vehicle name is required.");
+  const data = { name, plate: String(v.plate || "").trim().toUpperCase(), year: String(v.year || "").trim(), make: String(v.make || "").trim(), model: String(v.model || "").trim(), active: v.active !== false };
+  if (v.id) await updateDoc(doc(db, "vehicles", v.id), stamp(data));
+  else await addDoc(collection(db, "vehicles"), created(data));
+}
+
+/** Odometer readings and estimate rate per vehicle and year: vehicleYears/{vehicleId}_{year}. */
+export async function loadVehicleYear(vehicleId, year) {
+  const s = await getDoc(doc(db, "vehicleYears", `${vehicleId}_${year}`));
+  return s.exists() ? s.data() : { vehicleId, year: Number(year), startOdometer: "", endOdometer: "", estimateRate: "" };
+}
+export async function saveVehicleYear(vehicleId, year, y) {
   const n = (v) => (v === "" || v == null ? null : Number(v));
   await setDoc(
-    doc(db, "mileageYears", `${bizId}_${year}`),
-    stamp({ bizId, year: Number(year), startOdometer: n(y.startOdometer), endOdometer: n(y.endOdometer), estimateRate: n(y.estimateRate) }),
+    doc(db, "vehicleYears", `${vehicleId}_${year}`),
+    stamp({ vehicleId, year: Number(year), startOdometer: n(y.startOdometer), endOdometer: n(y.endOdometer), estimateRate: n(y.estimateRate) }),
     { merge: true }
   );
+}
+
+/** Every trip in one vehicle, all businesses (owner / all-business admins only). */
+export async function loadVehicleTrips(vehicleId) {
+  return sortByDate(rows(await getDocs(query(collection(db, "mileage"), where("vehicleId", "==", vehicleId)))));
 }
 
 // ---------------------------------------------------------------- subcontractors

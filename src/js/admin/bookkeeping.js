@@ -57,43 +57,87 @@ export function expenseTotals(list) {
     );
 }
 
+/** Expense category (CRA line code) that replaces each kind of estimate. */
+export const LEAD_COST_CODE = "8521"; // Advertising (e.g. HomeStars lead charges)
+
 /**
- * Job profit (all before HST):
- *   revenue - supplier costs - job costs - lead cost - subcontractors = profit before partner
- *   partner share = partner % of that profit (when positive)
- *   profit = profit before partner - partner share
- * Supplier costs: the job's actual expenses when any are entered, otherwise the
- * estimate from the quote's costing. Subcontractor payments are expenses
- * linked to a subcontractor.
+ * Category code for an estimated job cost line, from its label, when the
+ * line has none set in Pricing (generic keywords, no business names).
  */
-export function jobProfit({ doc, costing, expenses = [], partner = null }) {
+export function guessJobCostCode(label) {
+  const l = String(label || "").toLowerCase();
+  if (/trailer|truck|rental|equipment/.test(l)) return "8910"; // Rent (incl. equipment and truck rental)
+  if (/deliver|freight|shipping|courier/.test(l)) return "9275"; // Delivery, freight and express
+  if (/dispos|dump|waste|recycl/.test(l)) return "9270"; // Other expenses
+  if (/fuel|gas/.test(l)) return "9281"; // Motor vehicle expenses
+  return "";
+}
+
+/**
+ * Job profit (all before HST), line by line, with no double counting:
+ *   - each estimated job cost (e.g. trailer, disposal) is replaced by the job's
+ *     actual expenses in that line's category, when any are entered;
+ *   - the estimated lead cost is replaced by actual expenses in the lead
+ *     category (Advertising, 8521);
+ *   - the estimated supplier cost is replaced by the job's other actual
+ *     expenses (not subcontractors, not matched above);
+ *   - subcontractor payments are expenses linked to a subcontractor.
+ *   profit before partner = revenue - all of the above
+ *   partner share = partner % of that (when positive); profit = the rest.
+ * jobCostLines: [{ label, amount, categoryCode }] with amount already for the
+ * whole job (per-door costs multiplied out).
+ */
+export function jobProfit({ doc, costing, expenses = [], partner = null, jobCostLines = null }) {
   // Revenue before HST, less credit notes on this invoice (credits include HST,
   // so they are converted at the invoice's own before-HST ratio).
   const gross = num(doc?.total);
   const beforeHst = gross - num(doc?.hst);
   const ratio = gross ? beforeHst / gross : 1;
   const revenue = round2(beforeHst - num(doc?.creditTotal) * ratio);
+
   const live = expenses.filter((e) => !e.voided);
   const subs = live.filter((e) => e.subcontractorId);
-  const supplies = live.filter((e) => !e.subcontractorId);
-  const supplierActual = expenseTotals(supplies).subtotal;
+  const pool = live.filter((e) => !e.subcontractorId);
+  const used = new Set();
+  const take = (code) => {
+    const hit = code ? pool.filter((e) => !used.has(e) && String(e.categoryCode || "") === code) : [];
+    hit.forEach((e) => used.add(e));
+    return hit;
+  };
+  const line = (label, estimate, code) => {
+    const hit = take(code);
+    const actual = expenseTotals(hit).subtotal;
+    return { label, categoryCode: code, estimate: round2(estimate), actual, used: hit.length ? "actual" : "estimate", amount: hit.length ? actual : round2(estimate), count: hit.length };
+  };
+
+  const doors = Math.max(1, num(costing?.summary?.doors) || 1);
+  const jobLines = (jobCostLines ||
+    (costing?.jobCosts || []).map((j) => ({ label: j.label, amount: num(j.amount) * (j.per === "door" ? doors : 1), categoryCode: j.categoryCode || guessJobCostCode(j.label) }))
+  ).map((j) => line(j.label || "Job cost", num(j.amount), j.categoryCode || guessJobCostCode(j.label)));
+  // Older costing without line detail: one combined estimate line.
+  if (!jobLines.length && num(costing?.summary?.jobCostTotal)) jobLines.push(line("Job costs", num(costing.summary.jobCostTotal), ""));
+  const lead = line("Lead cost", num(costing?.leadCost), LEAD_COST_CODE);
+  // Everything else the job bought replaces the supplier estimate.
+  const rest = pool.filter((e) => !used.has(e));
+  const supplierActual = expenseTotals(rest).subtotal;
   const supplierEstimated = round2(num(costing?.summary?.goodsCost));
-  const usedActual = supplies.length > 0;
-  const supplier = usedActual ? supplierActual : supplierEstimated;
-  const jobCosts = round2(num(costing?.summary?.jobCostTotal));
-  const leadCost = round2(num(costing?.leadCost));
+  const usedActual = rest.length > 0;
+  const supplierLine = { label: "Supplier costs", estimate: supplierEstimated, actual: supplierActual, used: usedActual ? "actual" : "estimate", amount: usedActual ? supplierActual : supplierEstimated, count: rest.length };
+
   const subcontractors = expenseTotals(subs).subtotal;
-  const beforePartner = round2(revenue - supplier - jobCosts - leadCost - subcontractors);
+  const jobCosts = round2(jobLines.reduce((s, l) => s + l.amount, 0));
+  const beforePartner = round2(revenue - supplierLine.amount - jobCosts - lead.amount - subcontractors);
   const pct = partner?.name ? Math.min(100, Math.max(0, num(partner.pct))) : 0;
   const partnerShare = beforePartner > 0 ? round2((beforePartner * pct) / 100) : 0;
   return {
     revenue,
-    supplier,
+    lines: [supplierLine, ...jobLines, lead],
+    supplier: supplierLine.amount,
     supplierActual,
     supplierEstimated,
     usedActual,
     jobCosts,
-    leadCost,
+    leadCost: lead.amount,
     subcontractors,
     beforePartner,
     partnerName: partner?.name || "",
@@ -111,13 +155,17 @@ export function jobProfit({ doc, costing, expenses = [], partner = null }) {
 export function mileageYear(trips, year = {}) {
   const live = trips.filter((t) => !t.voided);
   const businessKm = round2(live.filter((t) => t.isBusiness !== false).reduce((s, t) => s + num(t.km), 0));
+  // Business km per business (one vehicle can serve several businesses).
+  const byBiz = {};
+  for (const t of live) if (t.isBusiness !== false) byBiz[t.bizId || ""] = round2((byBiz[t.bizId || ""] || 0) + num(t.km));
   const personalLogged = round2(live.filter((t) => t.isBusiness === false).reduce((s, t) => s + num(t.km), 0));
   const start = year.startOdometer === "" || year.startOdometer == null ? null : num(year.startOdometer);
   const end = year.endOdometer === "" || year.endOdometer == null ? null : num(year.endOdometer);
   const totalKm = start !== null && end !== null && end > start ? round2(end - start) : null;
   const businessPct = totalKm ? round2(Math.min(100, (businessKm / totalKm) * 100)) : null;
   const rate = year.estimateRate === "" || year.estimateRate == null ? null : num(year.estimateRate);
-  return { businessKm, personalLogged, totalKm, businessPct, estimate: rate !== null ? round2(businessKm * rate) : null, rate, trips: live.length };
+  const byBizPct = Object.fromEntries(Object.entries(byBiz).map(([b, km]) => [b, totalKm ? round2((km / totalKm) * 100) : null]));
+  return { businessKm, personalLogged, totalKm, businessPct, byBiz, byBizPct, estimate: rate !== null ? round2(businessKm * rate) : null, rate, trips: live.length };
 }
 
 /** Subcontractor totals for a calendar year, with the T5018 review flag ($500+). */
