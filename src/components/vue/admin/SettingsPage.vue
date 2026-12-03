@@ -154,29 +154,57 @@
         <p class="muted" style="margin-top: 0">Shared by all businesses. Each trip records its vehicle; odometer readings and business-use % are per vehicle (Mileage).</p>
         <div class="adm-table-wrap">
           <table class="adm-table cards">
-            <thead><tr><th>Vehicle</th><th>Plate</th><th>Year / make / model</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Nickname</th><th>Vehicle</th><th>VIN</th><th>Plate</th><th>Status</th><th></th></tr></thead>
             <tbody>
-              <tr v-if="!vehicles.length"><td colspan="5" class="muted">No vehicles yet.</td></tr>
+              <tr v-if="!vehicles.length"><td colspan="6" class="muted">No vehicles yet.</td></tr>
               <tr v-for="v in vehicles" :key="v.id">
-                <td data-label="Vehicle"><strong>{{ v.name }}</strong></td>
+                <td data-label="Nickname"><strong>{{ v.name }}</strong></td>
+                <td data-label="Vehicle">{{ [v.year, v.make, v.model, v.trim].filter(Boolean).join(" ") || "—" }}</td>
+                <td data-label="VIN" style="font-family: monospace; font-size: 12px">{{ v.vin || "—" }}</td>
                 <td data-label="Plate">{{ v.plate || "—" }}</td>
-                <td data-label="Year / make / model">{{ [v.year, v.make, v.model].filter(Boolean).join(" ") || "—" }}</td>
                 <td data-label="Status"><span class="badge" :class="v.active === false ? 'void' : 'paid'">{{ v.active === false ? "Inactive" : "Active" }}</span></td>
-                <td><button class="adm-btn small" @click="vehicleForm = { ...v }">Edit</button></td>
+                <td><button class="adm-btn small" @click="editVehicle(v)">Edit</button></td>
               </tr>
             </tbody>
           </table>
         </div>
-        <button class="add-btn" style="margin-top: 12px" @click="vehicleForm = { name: '', plate: '', year: '', make: '', model: '', active: true }">+ ADD VEHICLE</button>
+        <button class="add-btn" style="margin-top: 12px" @click="editVehicle(null)">+ ADD VEHICLE BY VIN</button>
         <div v-if="vehicleForm" class="summary-card adm-stack" style="margin-top: 12px">
+          <label class="input-wrapper">
+            <span class="field-hint">VIN (17 characters){{ vinLocked ? " · cannot be changed" : "" }}</span>
+            <input
+              v-model="vehicleForm.vin"
+              :disabled="vinLocked"
+              maxlength="20"
+              autocapitalize="characters"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="e.g. 3VWC57BU6KM123456"
+              style="font-family: monospace; letter-spacing: 1px"
+              @input="vinChanged"
+            />
+          </label>
+          <p v-if="vinCheck.error && vehicleForm.vin" class="adm-msg bad" style="margin: 0">{{ vinCheck.error }}</p>
+          <p v-else-if="vinDuplicate" class="adm-msg bad" style="margin: 0">This VIN is already in the list ({{ vinDuplicate.name }}).</p>
+          <p v-else-if="vinCheck.warning" class="adm-msg" style="margin: 0">{{ vinCheck.warning }}</p>
+          <div class="adm-row" v-if="!vinLocked">
+            <button class="adm-btn" :disabled="!!vinCheck.error || !!vinDuplicate || decoding" @click="decode">{{ decoding ? "Decoding…" : "Decode VIN" }}</button>
+            <span v-if="vehicleForm.decodedAtISO" class="muted" style="font-size: 12px">Filled in from NHTSA; edit anything below.</span>
+          </div>
+          <p v-if="decodeNote" class="muted" style="font-size: 12px; margin: 0">NHTSA: {{ decodeNote }}</p>
           <div class="grid-layout">
-            <label class="input-wrapper"><span class="field-hint">Name</span><input v-model="vehicleForm.name" placeholder="e.g. Work van" /></label>
-            <label class="input-wrapper"><span class="field-hint">Plate</span><input v-model="vehicleForm.plate" /></label>
+            <label class="input-wrapper"><span class="field-hint">Nickname</span><input v-model="vehicleForm.name" placeholder="e.g. Golf" /></label>
+            <label class="input-wrapper"><span class="field-hint">Plate</span><input v-model="vehicleForm.plate" autocapitalize="characters" /></label>
             <label class="input-wrapper"><span class="field-hint">Year</span><input v-model="vehicleForm.year" inputmode="numeric" /></label>
             <label class="input-wrapper"><span class="field-hint">Make</span><input v-model="vehicleForm.make" /></label>
             <label class="input-wrapper"><span class="field-hint">Model</span><input v-model="vehicleForm.model" /></label>
+            <label class="input-wrapper"><span class="field-hint">Trim</span><input v-model="vehicleForm.trim" /></label>
           </div>
+          <label v-if="vinCheck.warning && !vinLocked" class="adm-row" style="font-size: 14px; gap: 8px">
+            <input type="checkbox" v-model="vinConfirmed" /> I checked it: this VIN is correct
+          </label>
           <label class="adm-row" style="font-size: 14px; gap: 8px"><input type="checkbox" v-model="vehicleForm.active" /> Active</label>
+          <p v-if="vehicleError" class="adm-msg bad" style="margin: 0">{{ vehicleError }}</p>
           <div class="adm-row">
             <button class="adm-btn primary" :disabled="busy" @click="saveVeh">Save vehicle</button>
             <button class="adm-btn" @click="vehicleForm = null">Cancel</button>
@@ -287,6 +315,7 @@ import { DOC_TYPES } from "../../../js/admin/money.js";
 import { getDoc } from "firebase/firestore";
 import { deliveryState, sendTestEmail } from "../../../js/admin/mail.js";
 import { loadVehicles, saveVehicle } from "../../../js/admin/expenses.js";
+import { decodeVin, validateVin } from "../../../js/admin/vin.js";
 import { LEAD_SOURCES } from "../../../js/admin/pricing.js";
 import { T2125_CATEGORIES } from "../../../js/admin/bookkeeping.js";
 
@@ -303,12 +332,55 @@ const busy = ref(false);
 const smtpAccount = ref("");
 const vehicles = ref([]);
 const vehicleForm = ref(null);
+const vinConfirmed = ref(false);
+const decoding = ref(false);
+const decodeNote = ref("");
+const vehicleError = ref("");
+// A VIN, once saved, cannot change (rules too).
+const vinLocked = computed(() => !!(vehicleForm.value?.id && vehicles.value.find((x) => x.id === vehicleForm.value.id)?.vin));
+const vinCheck = computed(() => (vehicleForm.value?.vin ? validateVin(vehicleForm.value.vin) : { vin: "", error: "", warning: "" }));
+const vinDuplicate = computed(() => {
+  const vin = vinCheck.value.vin;
+  return vin.length === 17 ? vehicles.value.find((x) => x.id !== vehicleForm.value?.id && String(x.vin || "").toUpperCase() === vin) : null;
+});
+function editVehicle(v) {
+  vehicleError.value = "";
+  decodeNote.value = "";
+  vinConfirmed.value = false;
+  vehicleForm.value = v ? { trim: "", vin: "", ...v } : { vin: "", name: "", plate: "", year: "", make: "", model: "", trim: "", active: true };
+}
+function vinChanged() {
+  vinConfirmed.value = false;
+  decodeNote.value = "";
+}
+async function decode() {
+  decoding.value = true;
+  vehicleError.value = "";
+  try {
+    const d = await decodeVin(vinCheck.value.vin);
+    Object.assign(vehicleForm.value, { year: d.year, make: d.make, model: d.model, trim: d.trim, decodedAtISO: new Date().toISOString() });
+    decodeNote.value = d.note;
+  } catch (e) {
+    vehicleError.value = e.message;
+  } finally {
+    decoding.value = false;
+  }
+}
 async function saveVeh() {
-  const ok = await run(() => saveVehicle(vehicleForm.value), `${vehicleForm.value.name} saved.`);
+  const f = vehicleForm.value;
+  vehicleError.value = "";
+  if (!vinLocked.value) {
+    if (!f.vin) return (vehicleError.value = "Enter the VIN (17 characters).");
+    if (vinCheck.value.error) return (vehicleError.value = vinCheck.value.error);
+    if (vinDuplicate.value) return (vehicleError.value = `This VIN is already in the list (${vinDuplicate.value.name}).`);
+    if (vinCheck.value.warning && !vinConfirmed.value) return (vehicleError.value = "Tick \"I checked it\" to save a VIN whose check digit does not add up.");
+  }
+  const data = { ...f, vin: vinLocked.value ? f.vin : vinCheck.value.vin };
+  const ok = await run(() => saveVehicle(data, vehicles.value), `${f.name || "Vehicle"} saved.`);
   if (ok) {
     vehicleForm.value = null;
     vehicles.value = await loadVehicles();
-  }
+  } else vehicleError.value = error.value;
 }
 const testTo = ref("");
 const testState = ref(null);

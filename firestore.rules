@@ -214,7 +214,12 @@ service cloud.firestore {
     // trips); the owner manages the list. Never deleted (mark inactive).
     match /vehicles/{id} {
       allow read: if isAdmin();
-      allow create, update: if isOwner() && stamped();
+      // A vehicle with a VIN is stored under its VIN (unique). A VIN, once
+      // set, never changes.
+      allow create: if isOwner() && stamped()
+        && (request.resource.data.get('vin', '') == '' || request.resource.data.vin == id);
+      allow update: if isOwner() && stamped()
+        && (resource.data.get('vin', '') == '' || request.resource.data.get('vin', '') == resource.data.vin);
       allow delete: if false;
     }
 

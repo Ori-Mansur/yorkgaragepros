@@ -136,13 +136,42 @@ export async function loadVehicles() {
   return rows(s).sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
 
-/** Owner only (rules). */
-export async function saveVehicle(v) {
+/**
+ * Owner only (rules). `name` is the nickname (e.g. "Golf"). A new vehicle with a
+ * VIN is stored under vehicles/{VIN}, created in a transaction that fails if
+ * that VIN already exists, so a VIN can only be added once. A VIN can be added
+ * to an older vehicle that has none, but never changed once set.
+ */
+export async function saveVehicle(v, existing = []) {
   const name = String(v.name || "").trim();
-  if (!name) throw new Error("Vehicle name is required.");
-  const data = { name, plate: String(v.plate || "").trim().toUpperCase(), year: String(v.year || "").trim(), make: String(v.make || "").trim(), model: String(v.model || "").trim(), active: v.active !== false };
-  if (v.id) await updateDoc(doc(db, "vehicles", v.id), stamp(data));
-  else await addDoc(collection(db, "vehicles"), created(data));
+  if (!name) throw new Error("Nickname is required (e.g. Golf).");
+  const vin = String(v.vin || "").trim().toUpperCase();
+  const data = {
+    name,
+    vin,
+    plate: String(v.plate || "").trim().toUpperCase(),
+    year: String(v.year || "").trim(),
+    make: String(v.make || "").trim(),
+    model: String(v.model || "").trim(),
+    trim: String(v.trim || "").trim(),
+    active: v.active !== false,
+    ...(v.decodedAtISO ? { decodedAtISO: v.decodedAtISO } : {}),
+  };
+  const clash = vin && existing.find((x) => x.id !== v.id && String(x.vin || "").toUpperCase() === vin);
+  if (clash) throw new Error(`VIN ${vin} is already in the list (${clash.name}).`);
+  if (v.id) {
+    const before = existing.find((x) => x.id === v.id);
+    if (before?.vin && before.vin !== vin) throw new Error("A vehicle's VIN cannot be changed once set.");
+    await updateDoc(doc(db, "vehicles", v.id), stamp(data));
+    return v.id;
+  }
+  if (!vin) return (await addDoc(collection(db, "vehicles"), created(data))).id;
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, "vehicles", vin);
+    if ((await tx.get(ref)).exists()) throw new Error(`VIN ${vin} is already in the list.`);
+    tx.set(ref, created(data));
+  });
+  return vin;
 }
 
 /** Odometer readings and estimate rate per vehicle and year: vehicleYears/{vehicleId}_{year}. */

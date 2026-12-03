@@ -26,7 +26,7 @@
 
       <!-- one card per vehicle: odometer, business-use % -->
       <section class="section-group" v-for="v in activeVehicles.filter((x) => yearDocs[x.id])" :key="v.id">
-        <label class="section-label">{{ v.name }}{{ v.plate ? ` · ${v.plate}` : "" }}{{ v.make ? ` · ${[v.year, v.make, v.model].filter(Boolean).join(" ")}` : "" }}</label>
+        <label class="section-label">{{ v.name }}{{ v.plate ? ` · ${v.plate}` : "" }}{{ v.make ? ` · ${[v.year, v.make, v.model, v.trim].filter(Boolean).join(" ")}` : "" }}</label>
         <div class="grid-layout">
           <label class="input-wrapper"><span class="field-hint">Odometer, start of {{ year }} (km)</span><input type="number" inputmode="numeric" v-model="yearDocs[v.id].startOdometer" /></label>
           <label class="input-wrapper"><span class="field-hint">Odometer, end of {{ year }} (km)</span><input type="number" inputmode="numeric" v-model="yearDocs[v.id].endOdometer" /></label>

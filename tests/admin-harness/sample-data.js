@@ -51,7 +51,7 @@ export const SAMPLE = {
   "expenses/e3": { bizId: "ygp", date: d(3, 14), vendor: "Joe Helper", subtotal: 550, hst: 0, total: 550, category: "Subcontracts", categoryCode: "8360", jobId: "inv1", jobNumber: "INV-1043", subcontractorId: "s1", subcontractorName: "Joe Helper", businessPct: 100, voided: false },
   "expenses/e4": { bizId: "carmatcher", date: d(4, 8), vendor: "RockAuto", subtotal: 120, hst: 15.6, total: 135.6, category: "Purchases / materials (cost of goods sold)", jobId: "cm1", jobNumber: "0000047", businessPct: 100, voided: false },
   "expenses/e5": { bizId: "ygp", date: d(3, 20), vendor: "U-Haul", subtotal: 65, hst: 8.45, total: 73.45, category: "Rent (incl. equipment and truck rental)", categoryCode: "8910", jobId: "inv1", jobNumber: "INV-1043", businessPct: 100, voided: false },
-  "vehicles/v1": { name: "Work van", plate: "ABCD 123", year: "2019", make: "Ford", model: "Transit", active: true },
+  "vehicles/v1": { name: "Work van", vin: "1FTYR2CM5KKA00000", plate: "ABCD 123", year: "2019", make: "Ford", model: "Transit", trim: "", active: true },
   "vehicles/v2": { name: "Car", plate: "WXYZ 987", year: "2021", make: "Honda", model: "Civic", active: true },
   [`vehicleYears/v1_${Y}`]: { vehicleId: "v1", year: Y, startOdometer: 50000, endOdometer: 70000, estimateRate: 0.72 },
   "mileage/m1": { bizId: "ygp", vehicleId: "v1", vehicleName: "Work van", date: d(3, 20), from: "Home", to: "1234 Long Street Name Boulevard, Newmarket", km: 42.5, purpose: "Install 16x8 door", jobId: "inv1", jobNumber: "INV-1043", isBusiness: true, voided: false },
