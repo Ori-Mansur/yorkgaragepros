@@ -85,4 +85,13 @@ export const getDownloadURL = async () => "about:blank";
 
 // ---- firebase/functions
 export const getFunctions = () => ({});
-export const httpsCallable = () => async () => ({ data: { total: 0, toAdd: 0, settingsMissing: false, added: 0 } });
+export const httpsCallable = (_f, name) => async (data = {}) => {
+  // Customer links: the sample link for inv1, a made-up one otherwise; texts "send" at once.
+  if (name === "docLinkAdmin" && data.action === "ensure") {
+    const own = [...store].find(([p, x]) => p.startsWith("publicLinks/") && p.split("/").length === 2 && x.docId === data.docId);
+    const token = own ? own[0].split("/")[1] : `Harness${String(data.docId).padEnd(25, "0").slice(0, 25)}`;
+    return { data: { token, hasPostal: true } };
+  }
+  if (name === "docLinkAdmin" && data.action === "sendText") return { data: { ok: true, status: "sent", to: data.to } };
+  return { data: { total: 0, toAdd: 0, settingsMissing: false, added: 0 } };
+};

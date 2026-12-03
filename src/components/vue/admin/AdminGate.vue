@@ -97,6 +97,11 @@ watch(
   state,
   async (s) => {
     if (s !== "admin") return;
+    // This browser belongs to an admin: customer links opened here are not
+    // counted as customer views (read by src/js/docLink.js).
+    try {
+      localStorage.setItem("docLinkAdminDevice", "1");
+    } catch {}
     try {
       businesses.value = await loadBusinesses({ fresh: true });
       ready.value = true;

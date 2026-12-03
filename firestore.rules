@@ -155,6 +155,21 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ---- Customer document links (/d/{token}): written only by Cloud
+    // Functions (functions/docLinks.js). Admins read the link and its activity
+    // for their businesses. docSecrets (postal-code hashes) is never readable.
+    match /publicLinks/{token} {
+      allow read: if canBiz(bizOf(resource.data));
+      allow write: if false;
+      match /events/{eventId} {
+        allow read: if canBiz(bizOf(resource.data));
+        allow write: if false;
+      }
+    }
+    match /docSecrets/{docId} {
+      allow read, write: if false;
+    }
+
     // ---- Email/text send log: append-only, per business.
     match /sendLog/{id} {
       allow read: if canBiz(bizOf(resource.data)) || seesAll();

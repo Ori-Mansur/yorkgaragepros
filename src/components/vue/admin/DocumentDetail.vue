@@ -13,13 +13,14 @@
             <div class="adm-row">
               <span class="badge" :class="d.status">{{ STATUS_LABELS[d.status] || d.status }}</span>
               <span v-if="d.legacy" class="badge legacy">old record (read-only until data cleanup)</span>
+              <span v-if="docLink?.openCount" class="badge paid" :title="`Last opened ${fmtTime(docLink.lastOpenedAtISO)}`">Opened{{ docLink.openCount > 1 ? ` ${docLink.openCount}×` : "" }}</span>
               <span class="muted">{{ business?.name }} · {{ d.issueDate }}</span>
             </div>
           </div>
           <div class="adm-row">
             <button class="adm-btn" @click="viewPdf(false)" :disabled="busy">View PDF</button>
             <button class="adm-btn" @click="viewPdf(true)" :disabled="busy">Download</button>
-            <button class="adm-btn primary" @click="openEmail(null)" :disabled="busy || d.legacy">Email</button>
+            <button class="adm-btn primary" @click="openSend(null)" :disabled="busy || d.legacy || d.status === 'void'">Send</button>
           </div>
         </header>
 
@@ -233,7 +234,7 @@
                   <td>
                     <div class="adm-row" v-if="p.kind !== 'sale'">
                       <button class="adm-btn small" @click="receiptPdf(p, false)" :disabled="busy">PDF</button>
-                      <button class="adm-btn small" @click="openEmail(p)" :disabled="busy || p.voided">Email</button>
+                      <button class="adm-btn small" @click="openSend(p)" :disabled="busy || p.voided">Send</button>
                       <button v-if="!p.voided" class="adm-btn small danger" @click="openVoid(p)">Void</button>
                     </div>
                   </td>
@@ -253,25 +254,71 @@
           </div>
         </section>
 
-        <!-- email log -->
+        <!-- customer link (/d/{token}) and what the customer did with it -->
+        <section class="section-group" v-if="!d.legacy">
+          <label class="section-label">Customer link</label>
+          <template v-if="docLink">
+            <p style="margin: 0 0 8px; overflow-wrap: anywhere; font-size: 13px">{{ docLink.url }}</p>
+            <div class="adm-row">
+              <button class="adm-btn small" @click="copyLink">{{ copied ? "Copied" : "Copy link" }}</button>
+              <a class="adm-btn small" :href="`${docLink.url}?preview=1`" target="_blank" rel="noopener">Open (not counted)</a>
+            </div>
+            <p style="margin: 10px 0 0">
+              <span class="badge" :class="docLink.openCount ? 'paid' : 'open'">{{ docLink.openCount ? `Opened ${docLink.openCount}×` : "Not opened yet" }}</span>
+              <span v-if="docLink.firstOpenedAtISO" class="muted" style="font-size: 12px">
+                first {{ fmtTime(docLink.firstOpenedAtISO) }} · last {{ fmtTime(docLink.lastOpenedAtISO) }}</span
+              >
+            </p>
+            <div v-if="!docLink.hasPostal" class="adm-msg bad" style="margin-top: 10px">
+              No postal code on file, so the customer sees the totals only and cannot open the full document.
+              <div class="adm-row" style="margin-top: 8px">
+                <input v-model="postalDraft" placeholder="A1A 1A1" autocomplete="off" style="width: 130px" />
+                <button class="adm-btn small" :disabled="busy || !postalDraft.trim()" @click="savePostal">Save postal code</button>
+              </div>
+            </div>
+            <div v-if="linkEvents.length" style="margin-top: 10px">
+              <div v-for="e in linkEvents.slice(0, eventsShown)" :key="e.id" style="border-bottom: 1px solid #263244; padding: 6px 0; font-size: 13px">
+                <strong>{{ EVENT_LABELS[e.type] || e.type }}</strong>
+                <span class="muted"> · {{ fmtTime(e.atISO) }} · {{ [e.device, e.os, e.browser].filter(Boolean).join(" · ") }}{{ e.bot ? " (link preview)" : "" }}</span>
+              </div>
+              <button v-if="linkEvents.length > eventsShown" class="adm-btn small" style="margin-top: 8px" @click="eventsShown += 50">
+                Show more ({{ linkEvents.length - eventsShown }})
+              </button>
+            </div>
+            <p v-else class="muted" style="font-size: 12px; margin: 8px 0 0">No customer activity yet. Your own views (signed in here) are not counted.</p>
+          </template>
+          <template v-else>
+            <p class="muted" style="margin: 0 0 8px">{{ linkLoading ? "Loading…" : "No link yet (documents issued before customer links get one when first sent)." }}</p>
+            <button v-if="!linkLoading" class="adm-btn small" :disabled="busy" @click="createLink">Create link</button>
+          </template>
+        </section>
+
+        <!-- send log (email + text, from the admin or asked for from the link) -->
         <section class="section-group">
           <label class="section-label">Sent</label>
-          <p v-if="!d.sends.length" class="muted">Not sent from the admin yet.</p>
+          <p v-if="!d.sends.length" class="muted">Not sent yet.</p>
           <div class="adm-table-wrap" v-else>
             <table class="adm-table cards">
-              <thead><tr><th>When</th><th>To</th><th>Document</th><th>PDF version</th><th>By</th><th>Delivery</th></tr></thead>
+              <thead><tr><th>When</th><th>How</th><th>To</th><th>Document</th><th>PDF version</th><th>By</th><th>Delivery</th></tr></thead>
               <tbody>
                 <tr v-for="s in d.sends" :key="s.id">
                   <td data-label="When" style="white-space: nowrap">{{ fmtTime(s.sentAtISO) }}</td>
-                  <td data-label="To">{{ s.to }}</td>
+                  <td data-label="How">{{ s.channel === "sms" ? "Text" : "Email" }}</td>
+                  <td data-label="To" style="overflow-wrap: anywhere">{{ s.to }}</td>
                   <td data-label="Document">{{ s.number }}</td>
-                  <td data-label="PDF version">v{{ s.pdfVersion }}</td>
-                  <td data-label="By" class="muted">{{ s.sentByEmail }}</td>
+                  <td data-label="PDF version">{{ s.channel === "sms" ? "link" : `v${s.pdfVersion}` }}</td>
+                  <td data-label="By" class="muted" style="overflow-wrap: anywhere">{{ s.sentByEmail }}</td>
                   <td data-label="Delivery">
-                    <span class="badge" :class="delivery[s.mailId]?.state === 'SUCCESS' ? 'paid' : delivery[s.mailId]?.state === 'ERROR' ? 'void' : 'open'">
-                      {{ delivery[s.mailId]?.state || "…" }}
-                    </span>
-                    <div v-if="delivery[s.mailId]?.error" class="muted" style="font-size: 11px">{{ delivery[s.mailId].error }}</div>
+                    <template v-if="s.channel === 'sms'">
+                      <span class="badge" :class="s.status === 'failed' ? 'void' : 'paid'">{{ s.status === "failed" ? "FAILED" : "SENT" }}</span>
+                      <div v-if="s.error" class="muted" style="font-size: 11px">{{ s.error }}</div>
+                    </template>
+                    <template v-else>
+                      <span class="badge" :class="delivery[s.mailId]?.state === 'SUCCESS' ? 'paid' : delivery[s.mailId]?.state === 'ERROR' ? 'void' : 'open'">
+                        {{ delivery[s.mailId]?.state || "…" }}
+                      </span>
+                      <div v-if="delivery[s.mailId]?.error" class="muted" style="font-size: 11px">{{ delivery[s.mailId].error }}</div>
+                    </template>
                   </td>
                 </tr>
               </tbody>
@@ -325,22 +372,49 @@
       </div>
     </div>
 
-    <!-- email dialog -->
-    <div v-if="mailDlg" class="adm-dialog" @click.self="mailDlg = null">
+    <!-- send dialog: text, email or both, with the customer link -->
+    <div v-if="sendDlg" class="adm-dialog" @click.self="sendDlg = null">
       <div class="adm-stack">
-        <h3>Email {{ mailDlg.payment ? `receipt ${mailDlg.payment.receiptNumber}` : `${title.toLowerCase()} ${d.number}` }}</h3>
-        <label class="input-wrapper"><span class="field-hint">To</span><input v-model="mailDlg.to" type="email" /></label>
-        <label class="input-wrapper"><span class="field-hint">Subject</span><input v-model="mailDlg.subject" /></label>
-        <label class="input-wrapper"><span class="field-hint">Message</span><textarea v-model="mailDlg.text" rows="9"></textarea></label>
-        <p class="muted" style="font-size: 12px">
-          Sent as "{{ business?.emailFromName || business?.name }}" &lt;{{ business?.emailFromAddress || "no From address set: see Settings" }}&gt;, replies to
-          {{ business?.replyTo || business?.emailFromAddress }}. The PDF is
-          generated now, saved as a new version and attached.
-        </p>
+        <h3>Send {{ sendDlg.payment ? `receipt ${sendDlg.payment.receiptNumber}` : `${title.toLowerCase()} ${d.number}` }}</h3>
+        <p v-if="sendDlg.preparing" class="muted">Preparing the customer link…</p>
+        <template v-else>
+          <p class="muted" style="font-size: 12px; margin: 0; overflow-wrap: anywhere">Customer link: {{ sendDlg.url }}</p>
+          <p v-if="!sendDlg.hasPostal" class="adm-msg bad" style="margin: 0">
+            No postal code on file: the customer will see the totals only. Add it under Customer link first.
+          </p>
+
+          <label class="adm-row" style="gap: 8px; min-height: 44px"><input type="checkbox" v-model="sendDlg.sms" /> <strong>Text message</strong></label>
+          <template v-if="sendDlg.sms">
+            <label class="input-wrapper"><span class="field-hint">To (mobile)</span><input v-model="sendDlg.phone" type="tel" inputmode="tel" /></label>
+            <label class="input-wrapper">
+              <span class="field-hint">Text ({{ sendDlg.smsText.length }} characters{{ sendDlg.smsText.length > 160 ? `, ${Math.ceil(sendDlg.smsText.length / 153)} parts` : "" }})</span>
+              <textarea v-model="sendDlg.smsText" rows="5"></textarea>
+            </label>
+          </template>
+
+          <label class="adm-row" style="gap: 8px; min-height: 44px"><input type="checkbox" v-model="sendDlg.email" /> <strong>Email with the PDF attached</strong></label>
+          <template v-if="sendDlg.email">
+            <label class="input-wrapper"><span class="field-hint">To</span><input v-model="sendDlg.to" type="email" /></label>
+            <label class="input-wrapper"><span class="field-hint">Subject</span><input v-model="sendDlg.subject" /></label>
+            <label class="input-wrapper"><span class="field-hint">Message</span><textarea v-model="sendDlg.text" rows="9"></textarea></label>
+          </template>
+
+          <p class="adm-msg" style="margin: 0; font-size: 13px">
+            Sending as <strong>{{ business?.name }}</strong>.
+            <template v-if="sendDlg.email">
+              Email from "{{ business?.emailFromName || business?.name }}" &lt;{{ business?.emailFromAddress || "no From address set: see Settings" }}&gt;, replies to
+              {{ business?.replyTo || business?.emailFromAddress }}; the PDF is generated now, saved as a new version and attached.
+            </template>
+            <template v-if="sendDlg.sms"> Texts go out from your SMSGate phone.</template>
+          </p>
+          <p class="muted" style="font-size: 12px; margin: 0">The wording comes from Settings > Businesses > Customer messages; edit it here for this send only.</p>
+        </template>
         <p v-if="dlgError" class="adm-msg bad">{{ dlgError }}</p>
         <div class="adm-row">
-          <button class="adm-btn primary" @click="sendEmail" :disabled="busy">{{ busy ? "Sending…" : "Send" }}</button>
-          <button class="adm-btn" @click="mailDlg = null">Cancel</button>
+          <button class="adm-btn primary" @click="sendNow" :disabled="busy || sendDlg.preparing || (!sendDlg.sms && !sendDlg.email)">
+            {{ busy ? "Sending…" : sendDlg.sms && sendDlg.email ? "Send text & email" : sendDlg.sms ? "Send text" : "Send email" }}
+          </button>
+          <button class="adm-btn" @click="sendDlg = null">Cancel</button>
         </div>
       </div>
     </div>
@@ -365,10 +439,15 @@
 import { computed, onMounted, ref } from "vue";
 import {
   convertQuoteToInvoice,
+  ensureDocLink,
   getDocumentFull,
+  loadDocLink,
   openStoredPdf,
+  pdfFingerprint,
   recordPayment,
   saveCosting,
+  savePostalCode,
+  sendDocText,
   setQuoteStatus,
   storePdf,
   voidDocument,
@@ -379,7 +458,8 @@ import { loadJobExpenses, loadJobTrips, saveJobDates } from "../../../js/admin/e
 import { DEFAULT_WARRANTY_MONTHS, businessPart, expenseTotals, guessJobCostCode, jobProfit, warrantyEnd } from "../../../js/admin/bookkeeping.js";
 import { computeProfit, leadSourcesOf, loadPricing } from "../../../js/admin/pricing.js";
 import { buildDocumentPdf, buildPaymentReceiptPdf, pdfBlob } from "../../../js/admin/pdf.js";
-import { defaultEmail, deliveryState, sendPdfEmail } from "../../../js/admin/mail.js";
+import { deliveryState, sendPdfEmail } from "../../../js/admin/mail.js";
+import { renderMessages } from "../../../js/admin/messages.js";
 import {
   PAYMENT_METHODS,
   SMALL_OVERPAYMENT,
@@ -401,7 +481,24 @@ const error = ref("");
 const notice = ref("");
 const dlgError = ref("");
 const payDlg = ref(null);
-const mailDlg = ref(null);
+const sendDlg = ref(null);
+// Customer link (/d/{token}) and what the customer did with it.
+const docLink = ref(null);
+const linkEvents = ref([]);
+const linkLoading = ref(true);
+const postalDraft = ref("");
+const copied = ref(false);
+const eventsShown = ref(50);
+const EVENT_LABELS = {
+  open: "Opened",
+  unlock_ok: "Unlocked with the postal code",
+  unlock_fail: "Wrong postal code",
+  pdf: "Downloaded the PDF",
+  email_me: 'Tapped "Email it to me"',
+  text_me: 'Tapped "Text it to me"',
+  google_review: "Tapped the Google review link",
+  homestars: "Tapped the HomeStars link",
+};
 const voidDlg = ref(null);
 const delivery = ref({});
 const cost = ref({ leadSource: "", leadCost: 0, leadPlatformId: "", leadUrl: "", jobCosts: [], partner: { name: "", pct: 0 } });
@@ -499,7 +596,8 @@ async function load() {
     if (!full.legacy) {
       [jobExpenses.value, jobTrips.value] = await Promise.all([loadJobExpenses(full.bizId, full.id).catch(() => []), loadJobTrips(full.bizId, full.id).catch(() => [])]);
     }
-    for (const s of full.sends) deliveryState(s.mailId).then((st) => (delivery.value = { ...delivery.value, [s.mailId]: st }));
+    for (const s of full.sends) if (s.mailId) deliveryState(s.mailId).then((st) => (delivery.value = { ...delivery.value, [s.mailId]: st }));
+    if (!full.legacy) loadLink();
   } catch (e) {
     error.value = e.message;
   } finally {
@@ -518,7 +616,7 @@ async function run(fn, okText) {
   } catch (e) {
     console.error(e);
     dlgError.value = e.message;
-    if (!payDlg.value && !mailDlg.value && !voidDlg.value) error.value = e.message;
+    if (!payDlg.value && !sendDlg.value && !voidDlg.value) error.value = e.message;
     return false;
   } finally {
     busy.value = false;
@@ -583,57 +681,111 @@ async function savePayment() {
   }
 }
 
-// ---- email
-function openEmail(payment) {
+// ---- customer link
+async function loadLink() {
+  try {
+    const r = await loadDocLink(d.value);
+    docLink.value = r.link;
+    linkEvents.value = r.events;
+  } catch (e) {
+    console.error(e);
+  } finally {
+    linkLoading.value = false;
+  }
+}
+async function createLink() {
+  if (await run(() => ensureDocLink(d.value.id), "Customer link created.")) await loadLink();
+}
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(docLink.value.url);
+    copied.value = true;
+    setTimeout(() => (copied.value = false), 2000);
+  } catch {
+    window.prompt("Copy the link:", docLink.value.url);
+  }
+}
+async function savePostal() {
+  const ok = await run(() => savePostalCode(d.value.id, postalDraft.value), "Postal code saved. The link can be unlocked with it in a few seconds.");
+  if (ok) {
+    postalDraft.value = "";
+    await load();
+    setTimeout(loadLink, 4000);
+  }
+}
+
+// ---- send (text, email or both) with the customer link
+async function openSend(payment) {
   dlgError.value = "";
   const x = d.value;
-  const balanceLine =
-    payment
-      ? payment.kind === "deposit"
-        ? `We received your deposit of ${money(payment.amount)}.`
-        : `We received your payment of ${money(payment.amount)}. ${payment.balanceAfter > 0.004 ? `Remaining balance: ${money(payment.balanceAfter)}.` : "Your invoice is paid in full."}`
-      : x.type === "INVOICE" && x.balance > 0.004
-        ? `Balance due: ${money(x.balance)}${x.dueDate ? ` by ${x.dueDate}` : ""}.`
-        : x.type === "QUOTE" && x.depositPct > 0
-          ? `A ${x.depositPct}% deposit (${money(round2((x.total * x.depositPct) / 100))}) confirms the job.`
-          : "";
-  const t = defaultEmail({
-    business: business.value,
-    title: payment ? "Receipt" : title.value,
-    number: payment ? payment.receiptNumber : x.number,
-    customerName: x.billTo.clientName,
-    balanceLine,
-  });
-  mailDlg.value = { payment, to: x.billTo.email || "", subject: t.subject, text: t.text };
+  sendDlg.value = { payment, preparing: true, sms: false, email: false };
+  try {
+    const l = await ensureDocLink(x.id);
+    const m = renderMessages({ business: business.value, doc: x, payment, link: l.url, customerName: x.billTo.clientName });
+    sendDlg.value = {
+      payment,
+      preparing: false,
+      url: l.url,
+      token: l.token,
+      hasPostal: l.hasPostal,
+      sms: !!x.billTo.phone,
+      phone: x.billTo.phone || "",
+      smsText: m.sms,
+      email: !!x.billTo.email,
+      to: x.billTo.email || "",
+      subject: m.subject,
+      text: m.emailText,
+    };
+    if (!docLink.value) loadLink();
+  } catch (e) {
+    sendDlg.value = null;
+    error.value = `Could not prepare the customer link: ${e.message}`;
+  }
 }
-async function sendEmail() {
-  const m = mailDlg.value;
-  if (!confirm(`Sending as ${business.value.name} to ${m.to}. Send now?`)) return;
+
+async function sendNow() {
+  const m = sendDlg.value;
+  if (m.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(m.to).trim())) return (dlgError.value = "Enter a valid email address.");
+  if (m.sms && String(m.phone).replace(/\D/g, "").length < 10) return (dlgError.value = "Enter a 10-digit mobile number.");
+  const what = [m.sms && `a text to ${m.phone}`, m.email && `an email to ${m.to}`].filter(Boolean).join(" and ");
+  if (!confirm(`Sending as ${business.value.name}: ${what}. Send now?`)) return;
+  const done = [];
   const ok = await run(async () => {
     const p = m.payment;
-    const pdf = p ? await paymentPdf(p) : await docPdf();
     const number = p ? p.receiptNumber : d.value.number;
-    const stored = await storePdf({
-      collectionName: p ? "payments" : "documents",
-      id: p ? p.id : d.value.id,
-      bizId: d.value.bizId,
-      type: p ? "RECEIPT" : d.value.type,
-      number,
-      currentVersion: p ? p.pdfVersion : d.value.pdfVersion,
-      blob: pdfBlob(pdf),
-    });
-    await sendPdfEmail({
-      business: business.value,
-      to: m.to,
-      subject: m.subject,
-      text: m.text,
-      pdf,
-      filename: `${number}.pdf`,
-      ref: { docId: d.value.id, paymentId: p ? p.id : null, number, pdfVersion: stored.version, storagePath: stored.path },
-    });
-  }, `Email queued to ${m.to}. Delivery status updates below.`);
-  if (ok) {
-    mailDlg.value = null;
+    let version = p ? p.pdfVersion || 0 : d.value.pdfVersion || 0;
+    if (m.email) {
+      const pdf = p ? await paymentPdf(p) : await docPdf();
+      const stored = await storePdf({
+        collectionName: p ? "payments" : "documents",
+        id: p ? p.id : d.value.id,
+        bizId: d.value.bizId,
+        type: p ? "RECEIPT" : d.value.type,
+        number,
+        currentVersion: version,
+        blob: pdfBlob(pdf),
+        fingerprint: p ? null : pdfFingerprint(d.value),
+      });
+      version = stored.version;
+      await sendPdfEmail({
+        business: business.value,
+        to: m.to,
+        subject: m.subject,
+        text: m.text,
+        pdf,
+        filename: `${number}.pdf`,
+        ref: { docId: d.value.id, paymentId: p ? p.id : null, number, pdfVersion: stored.version, storagePath: stored.path, linkToken: m.token },
+      });
+      done.push(`email queued to ${m.to}`);
+    }
+    if (m.sms) {
+      const r = await sendDocText({ docId: d.value.id, paymentId: p ? p.id : null, to: m.phone, text: m.smsText, pdfVersion: version });
+      done.push(`text sent to ${r.to}`);
+    }
+  });
+  if (done.length) notice.value = `Sent as ${business.value.name}: ${done.join(", ")}.`;
+  if (ok) sendDlg.value = null;
+  if (done.length) {
     await load();
     setTimeout(load, 8000);
   }

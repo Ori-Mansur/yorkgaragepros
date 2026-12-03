@@ -44,6 +44,8 @@ export function blankBusiness() {
     emailFromAddress: "",
     emailFromName: "",
     receiptsInbox: "", // inbox / Gmail label to watch for supplier receipts (later)
+    // Customer messages with the document link (empty = defaults in messages.js).
+    messageTemplates: { smsText: "", emailSubject: "", emailText: "", reviewText: "" },
     leadSources: ["Google", "HomeStars", "Yelp", "Referral", "Website", "Flyer promo", "Other"],
     // Bookkeeping: expense categories (empty = CRA T2125 starting list),
     // warranty length for new jobs, partners on profit share.

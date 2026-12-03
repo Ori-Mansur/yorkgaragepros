@@ -17,10 +17,12 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
   where,
 } from "firebase/firestore";
 import { getBlob, ref as storageRef, uploadBytes } from "firebase/storage";
-import { db, storage } from "../firebase.js";
+import { getFunctions, httpsCallable } from "firebase/functions";
+import { app, db, storage } from "../firebase.js";
 import { currentUser, getAccess } from "../adminAuth.js";
 import { computeTotals, invoiceStatus, normalizeDoc, round2 } from "./money.js";
 import { customerLinker } from "./customers.js";
@@ -632,8 +634,15 @@ export async function saveCosting(docId, costing, bizId) {
 
 // ---------------------------------------------------------------- PDFs in Storage (private)
 
+/**
+ * What a document's PDF shows that can change after issue (payments, credits,
+ * void). Stored with each PDF so the customer link only attaches a stored PDF
+ * that is still current. Same function in functions/docLinks.js.
+ */
+export const pdfFingerprint = (d) => [d.status, round2(d.amountPaid), round2(d.creditTotal), round2(d.balance)].join("|");
+
 /** Upload a new PDF version for a document or payment; returns { path, version }. */
-export async function storePdf({ collectionName, id, bizId, type, number, currentVersion = 0, blob }) {
+export async function storePdf({ collectionName, id, bizId, type, number, currentVersion = 0, blob, fingerprint = null }) {
   const version = (Number(currentVersion) || 0) + 1;
   // Type in the path: unprefixed sequences (e.g. 0000046) can repeat across types.
   const path = `docs/${bizId}/${type}/${number}/v${version}.pdf`;
@@ -642,7 +651,7 @@ export async function storePdf({ collectionName, id, bizId, type, number, curren
     const ref = doc(db, collectionName, id);
     await tx.get(ref);
     // "storagePath" = same field the original invoice creator used for the PDF.
-    tx.update(ref, stamp({ storagePath: path, pdfVersion: version }));
+    tx.update(ref, stamp({ storagePath: path, pdfVersion: version, ...(fingerprint ? { pdfFingerprint: fingerprint } : {}) }));
   });
   return { path, version };
 }
@@ -654,4 +663,49 @@ export async function openStoredPdf(path) {
   const url = URL.createObjectURL(blob);
   if (win) win.location.href = url;
   else window.location.href = url;
+}
+
+// ---------------------------------------------------------------- customer links (/d/{token})
+
+const linkFn = () => httpsCallable(getFunctions(app, "northamerica-northeast2"), "docLinkAdmin", { timeout: 60000 });
+
+/** Base of the customer links: the site from astro.config (falls back to this origin). */
+export const linkUrl = (token) => `${String(import.meta.env.SITE || window.location.origin).replace(/\/+$/, "")}/d/${token}`;
+
+/** The customer link of a document (created by the server if missing): { token, hasPostal, url }. */
+export async function ensureDocLink(docId) {
+  const r = await linkFn()({ action: "ensure", docId });
+  return { ...r.data, url: linkUrl(r.data.token) };
+}
+
+/** Text a document or a payment receipt on it (SMSGate, logged in sendLog by the server). */
+export async function sendDocText({ docId, paymentId = null, to, text, pdfVersion = 0 }) {
+  const r = await linkFn()({ action: "sendText", docId, paymentId, to, text, pdfVersion });
+  return r.data;
+}
+
+/**
+ * The document's link and what the customer did with it. Old links of the
+ * invoice this one replaces also lead here, so their activity counts too.
+ * Returns { link: { token, url, hasPostal, openCount, ... } | null, events: [...] }.
+ */
+export async function loadDocLink(d) {
+  const ids = [d.id, d.replacesDocId].filter(Boolean);
+  const snaps = await Promise.all(ids.map((id) => getDocs(query(collection(db, "publicLinks"), where("bizId", "==", d.bizId), where("docId", "==", id)))));
+  const all = snaps.flatMap((s) => s.docs.map((x) => ({ token: x.id, ...x.data() })));
+  const own = all.find((l) => l.docId === d.id) || null;
+  const evSnaps = await Promise.all(all.map((l) => getDocs(query(collection(db, "publicLinks", l.token, "events"), where("bizId", "==", d.bizId)))));
+  const events = evSnaps
+    .flatMap((s) => s.docs.map((x) => ({ id: x.id, ...x.data() })))
+    .filter((e) => e.docId === d.id)
+    .sort((a, b) => (b.atISO || "").localeCompare(a.atISO || ""));
+  // Opens through the replaced invoice's old link count too.
+  const opens = all.reduce((n, l) => n + (l.docId === d.id ? l.openCount || 0 : 0), 0) + events.filter((e) => e.type === "open" && e.linkDocId !== d.id).length;
+  return { link: own ? { ...own, url: linkUrl(own.token), openCount: opens } : null, events };
+}
+
+/** Postal code the customer types to unlock their link (kept with the bill-to details). */
+export async function savePostalCode(docId, postalCode) {
+  const code = String(postalCode || "").trim().toUpperCase();
+  await updateDoc(doc(db, "documents", docId, "private", "billTo"), stamp({ postalCode: code }));
 }

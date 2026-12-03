@@ -25,6 +25,7 @@ export const SAMPLE = {
     colorPrimary: "#f59e0b", colorDark: "#1e293b", prefixes: { INVOICE: "INV", QUOTE: "QTE", RECEIPT: "RCP", CREDIT_NOTE: "CN" }, numberPad: { INVOICE: 0, QUOTE: 0, RECEIPT: 0, CREDIT_NOTE: 0 },
     features: { doorPackages: true, perDoorProfitWarning: true }, ownsLegacyRecords: true, active: true, sort: 1, defaultNotes: "1-year warranty on parts and labour", defaultDepositPct: 40,
     warrantyMonths: 12, warrantyText: "1 year parts and labour", partners: [{ name: "Alex Partner", defaultPct: 50 }],
+    googleReviewUrl: "https://g.page/r/example/review", homestarsUrl: "https://homestars.com/profile/example",
   },
   "businesses/carmatcher": {
     name: "The Car Matcher", legalName: "The Car Matcher", slug: "carmatcher", hstNumber: "72148 0762 RT0001", replyTo: "owner@example.com", emailFromAddress: "owner@example.com",
@@ -60,5 +61,13 @@ export const SAMPLE = {
   "mileage/m4": { bizId: "ygp", vehicleId: "v1", vehicleName: "Work van", date: d(4, 10), from: "Home", to: "Cottage", km: 300, purpose: "Personal", jobId: null, isBusiness: false, voided: false },
   "subcontractors/s1": { bizId: "ygp", name: "Joe Helper", businessNumber: "123456789RT0001", phone: "(905) 555-2222", email: "joe@example.com", address: "1 Helper Rd, Newmarket", active: true },
   "partnerPayouts/po1": { bizId: "ygp", partnerName: "Alex Partner", date: d(4, 1), amount: 100, method: "E-Transfer", jobId: "inv1", jobNumber: "INV-1043", note: "", voided: false },
+  // Customer link of inv1 (made-up token) and what the customer did with it.
+  "publicLinks/HarnessToken00000000000000000000": { docId: "inv1", bizId: "ygp", type: "INVOICE", number: "INV-1043", hasPostal: true, openCount: 3, firstOpenedAtISO: `${Y}-03-12T18:02:00Z`, lastOpenedAtISO: `${Y}-03-14T09:15:00Z`, counts: { open: 3, unlock_ok: 1, pdf: 1 } },
+  "publicLinks/HarnessToken00000000000000000000/events/ev1": { type: "open", bizId: "ygp", docId: "inv1", linkDocId: "inv1", atISO: `${Y}-03-12T18:02:00Z`, device: "phone", os: "iOS", browser: "Safari", bot: false },
+  "publicLinks/HarnessToken00000000000000000000/events/ev2": { type: "unlock_ok", bizId: "ygp", docId: "inv1", linkDocId: "inv1", atISO: `${Y}-03-12T18:03:00Z`, device: "phone", os: "iOS", browser: "Safari", bot: false },
+  "publicLinks/HarnessToken00000000000000000000/events/ev3": { type: "pdf", bizId: "ygp", docId: "inv1", linkDocId: "inv1", atISO: `${Y}-03-12T18:04:00Z`, device: "phone", os: "iOS", browser: "Safari", bot: false },
+  "publicLinks/HarnessToken00000000000000000000/events/ev4": { type: "open", bizId: "ygp", docId: "inv1", linkDocId: "inv1", atISO: `${Y}-03-14T09:15:00Z`, device: "computer", os: "Windows", browser: "Chrome", bot: false },
+  "sendLog/sl1": { channel: "email", kind: "transactional", bizId: "ygp", docId: "inv1", number: "INV-1043", to: "matthew@example.com", pdfVersion: 1, mailId: "mail1", linkToken: "HarnessToken00000000000000000000", sentAtISO: `${Y}-03-12T18:00:00Z`, sentByEmail: "orimansur@gmail.com" },
+  "sendLog/sl2": { channel: "sms", kind: "transactional", bizId: "ygp", docId: "inv1", number: "INV-1043", to: "+19055551234", text: "Hi Matthew, here is your invoice", pdfVersion: 1, status: "sent", error: "", sentAtISO: `${Y}-03-12T18:00:30Z`, sentByEmail: "orimansur@gmail.com" },
   "auditLog/a1": { bizId: "ygp", relatedDocId: "inv1", collection: "documents", action: "update", byEmail: "orimansur@gmail.com", eventTime: `${Y}-03-12T10:00:00Z`, changes: { status: { from: "unpaid", to: "partially_paid" } } },
 };

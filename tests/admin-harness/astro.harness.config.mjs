@@ -15,5 +15,7 @@ export default {
       alias: ["app", "auth", "firestore", "storage", "functions"].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: mock })),
     },
     optimizeDeps: { exclude: ["firebase"] },
+    // Customer page /d/{token} talks to tests/admin-harness/doclink-server.mjs.
+    define: { ...(baseConfig.vite?.define || {}), "import.meta.env.PUBLIC_DOCLINK_API": JSON.stringify(process.env.DOCLINK_API || "http://localhost:4397") },
   },
 };

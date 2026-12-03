@@ -48,7 +48,7 @@ export function defaultEmail({ business, title, number, customerName, balanceLin
 
 /**
  * Queue an email with the PDF attached and log it.
- * ref: { docId, paymentId?, number, pdfVersion, storagePath }
+ * ref: { docId, paymentId?, number, pdfVersion, storagePath, linkToken? }
  */
 export async function sendPdfEmail({ business, to, subject, text, pdf, filename, ref }) {
   const user = currentUser();
@@ -88,6 +88,7 @@ export async function sendPdfEmail({ business, to, subject, text, pdf, filename,
     subject,
     pdfVersion: ref.pdfVersion,
     storagePath: ref.storagePath,
+    linkToken: ref.linkToken || null, // customer link in the message (/d/{token})
     mailId: mailRef.id,
     sentAt: serverTimestamp(),
     sentAtISO: new Date().toISOString(),

@@ -1,0 +1,29 @@
+---
+// Customer document link: /d/{token} (invoices, quotes, receipts, credit notes).
+// Private page: noindex meta + X-Robots-Tag and no-store (src/middleware.ts),
+// left out of the sitemap (astro.config.mjs). The Vue page loads the document
+// from the docLink Cloud Function; nothing is rendered on the server.
+import "../../styles/global.css";
+import DocLinkPage from "../../components/vue/DocLinkPage.vue";
+
+const { token = "" } = Astro.params;
+if (!/^[A-Za-z0-9_-]{32}$/.test(token)) {
+  return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+}
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Your document</title>
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <!-- Origin only: the link itself is never sent to other sites -->
+    <meta name="referrer" content="strict-origin" />
+    <meta name="theme-color" content="#1e293b" />
+  </head>
+  <body style="margin: 0">
+    <DocLinkPage client:only="vue" token={token} />
+  </body>
+</html>

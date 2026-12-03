@@ -19,7 +19,8 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
 
 const REGION = "northamerica-northeast2";
-const OWNER_EMAIL = "orimansur@gmail.com";
+// Admin checks (same access model as firestore.rules), shared with docLinks.js.
+const { assertOwner, assertBizAccess } = require("./access.js");
 
 // Fields that change on every write and are not interesting in the history.
 const IGNORED_FIELDS = new Set(["updatedAt", "updatedBy", "updatedByEmail"]);
@@ -99,38 +100,6 @@ exports.auditDocPrivate = onDocumentWritten(auditOpts("documents/{docId}/private
 exports.auditPayments = onDocumentWritten(auditOpts("payments/{paymentId}"), (e) =>
   writeAudit(e, "payments")
 );
-
-/** Same admin test as firestore.rules: owner account or admins/{email}. */
-/**
- * Same access model as firestore.rules: the owner can do everything; other
- * admins (admins/{email}) only for the businesses listed on their record
- * (or all businesses when allBusinesses is true).
- */
-async function adminAccess(auth) {
-  const email = auth?.token?.email;
-  if (!auth || !email || auth.token.email_verified !== true) {
-    throw new HttpsError("permission-denied", "Admins only.");
-  }
-  if (email === OWNER_EMAIL) return { email, owner: true, all: true, businesses: [] };
-  const snap = await getFirestore().collection("admins").doc(email).get();
-  if (!snap.exists) throw new HttpsError("permission-denied", "Admins only.");
-  const d = snap.data();
-  return { email, owner: false, all: d.allBusinesses === true, businesses: Array.isArray(d.businesses) ? d.businesses : [] };
-}
-
-async function assertOwner(auth) {
-  const a = await adminAccess(auth);
-  if (!a.owner) throw new HttpsError("permission-denied", "Owner only.");
-  return a.email;
-}
-
-async function assertBizAccess(auth, bizId) {
-  const a = await adminAccess(auth);
-  if (!bizId || !(a.owner || a.all || a.businesses.includes(bizId))) {
-    throw new HttpsError("permission-denied", "No access to this business.");
-  }
-  return a.email;
-}
 
 exports.revokePublicLinks = onCall(
   { region: REGION, timeoutSeconds: 300, maxInstances: 1 },

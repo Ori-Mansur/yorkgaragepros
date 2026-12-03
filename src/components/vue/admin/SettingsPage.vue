@@ -103,6 +103,24 @@
           </div>
           <p v-if="edit.id" class="muted" style="font-size: 12px">The test uses the saved settings; save first. Check the "From" line of the email you receive.</p>
 
+          <label class="section-label" style="margin-top: 8px">Customer messages (sent with the document link)</label>
+          <p class="muted" style="font-size: 12px; margin: 0">
+            Leave a box empty to use the default shown in it. Placeholders: {greeting} {firstName} {business} {docType} {number} {total} {balance}
+            {balanceLine} {link} {review} {contactLine}. {review} becomes the review line below, only on invoices and receipts, and only when the
+            Google review link is set. There are no separate review messages.
+          </p>
+          <label class="input-wrapper"><span class="field-hint">Text message</span><textarea v-model="edit.messageTemplates.smsText" rows="3" :placeholder="DEFAULT_TEMPLATES.smsText"></textarea></label>
+          <label class="input-wrapper"><span class="field-hint">Email subject</span><input v-model="edit.messageTemplates.emailSubject" :placeholder="DEFAULT_TEMPLATES.emailSubject" /></label>
+          <label class="input-wrapper"><span class="field-hint">Email message (the PDF is attached)</span><textarea v-model="edit.messageTemplates.emailText" rows="8" :placeholder="DEFAULT_TEMPLATES.emailText"></textarea></label>
+          <label class="input-wrapper"><span class="field-hint">Review line ({review})</span><textarea v-model="edit.messageTemplates.reviewText" rows="2" :placeholder="DEFAULT_TEMPLATES.reviewText"></textarea></label>
+          <details class="summary-card" style="padding: 10px 12px">
+            <summary style="cursor: pointer; min-height: 32px">Preview (sample invoice)</summary>
+            <p class="field-hint" style="margin: 8px 0 4px">TEXT ({{ msgPreview.sms.length }} characters)</p>
+            <div style="white-space: pre-wrap; font-size: 13px; overflow-wrap: anywhere">{{ msgPreview.sms }}</div>
+            <p class="field-hint" style="margin: 12px 0 4px">EMAIL: {{ msgPreview.subject }}</p>
+            <div style="white-space: pre-wrap; font-size: 13px; overflow-wrap: anywhere">{{ msgPreview.emailText }}</div>
+          </details>
+
           <label class="section-label" style="margin-top: 8px">Lead sources (one per line)</label>
           <textarea v-model="leadSourcesText" rows="4"></textarea>
 
@@ -318,6 +336,7 @@ import { loadVehicles, saveVehicle } from "../../../js/admin/expenses.js";
 import { decodeVin, validateVin } from "../../../js/admin/vin.js";
 import { LEAD_SOURCES } from "../../../js/admin/pricing.js";
 import { T2125_CATEGORIES } from "../../../js/admin/bookkeeping.js";
+import { DEFAULT_TEMPLATES, renderMessages } from "../../../js/admin/messages.js";
 
 const { businesses } = inject("admin");
 const list = computed(() => sortedBusinesses(businesses.value));
@@ -409,6 +428,15 @@ const leadSourcesText = computed({
   get: () => (edit.value?.leadSources?.length ? edit.value.leadSources : LEAD_SOURCES).join("\n"),
   set: (v) => (edit.value.leadSources = v.split("\n").map((x) => x.trim()).filter(Boolean)),
 });
+// Customer messages: what the business's templates give for a sample invoice.
+const msgPreview = computed(() =>
+  renderMessages({
+    business: edit.value || {},
+    doc: { type: "INVOICE", number: "INV-1001", total: 1130, balance: 630, dueDate: "2027-01-15", depositPct: 0 },
+    link: "https://example.com/d/sample-link",
+    customerName: "Jordan Smith",
+  })
+);
 const sendAsWarning = computed(() => {
   const from = String(edit.value?.emailFromAddress || "").toLowerCase();
   const acct = smtpAccount.value.toLowerCase();
@@ -537,6 +565,7 @@ function editBusiness(b) {
         features: { ...base.features, ...(b.features || {}) },
         prefixes: { ...base.prefixes, ...(b.prefixes || {}) },
         numberPad: { ...base.numberPad, ...(b.numberPad || {}) },
+        messageTemplates: { ...base.messageTemplates, ...(b.messageTemplates || {}) },
       }
     : base;
 }

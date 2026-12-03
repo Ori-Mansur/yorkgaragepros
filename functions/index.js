@@ -24,11 +24,9 @@ initializeApp();
 // Moved here from the browser so the public can no longer write to "mail".
 const OWNER_EMAIL = "orimansur@gmail.com";
 
-const SMSGATE_USERNAME = defineSecret("SMSGATE_USERNAME");
-const SMSGATE_PASSWORD = defineSecret("SMSGATE_PASSWORD");
+// SMSGate account + sendSms() are shared with the document links (sms.js).
+const { SMSGATE_USERNAME, SMSGATE_PASSWORD, normalizePhone, sendSms } = require("./sms.js");
 const OWNER_PHONE = defineSecret("OWNER_PHONE");
-
-const SMSGATE_URL = "https://api.sms-gate.app/3rdparty/v1/messages";
 
 const LEAD_TYPES = {
   quote_requests: "quote request",
@@ -47,14 +45,6 @@ function pick(...values) {
     if (typeof v === "string" && v.trim()) return v.trim();
   }
   return "";
-}
-
-/** Digits only -> E.164 (+1XXXXXXXXXX), or null if it isn't a NANP number. */
-function normalizePhone(raw) {
-  const digits = String(raw || "").replace(/\D/g, "");
-  if (digits.length === 10) return `+1${digits}`;
-  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
-  return null;
 }
 
 /** "Door_Repair" -> "door repair", "BrokenSpring" -> "broken spring". */
@@ -88,26 +78,6 @@ function buildOwnerAlert(collection, name, service, phone) {
   const type = LEAD_TYPES[collection] || "lead";
   const details = [name, service, phone].filter(Boolean).join(", ");
   return details ? `New ${type}: ${details}` : `New ${type}`;
-}
-
-async function sendSms(phone, text) {
-  const auth = Buffer.from(
-    `${SMSGATE_USERNAME.value()}:${SMSGATE_PASSWORD.value()}`
-  ).toString("base64");
-
-  const res = await fetch(SMSGATE_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Basic ${auth}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ textMessage: { text }, phoneNumbers: [phone] }),
-    signal: AbortSignal.timeout(20000),
-  });
-
-  const body = await res.text();
-  if (!res.ok) throw new Error(`SMSGate HTTP ${res.status}: ${body}`);
-  return body;
 }
 
 /** Customer confirmation text. Returns true if sent. */
@@ -282,3 +252,6 @@ exports._test = { normalizePhone, serviceToWords, buildMessage, buildOwnerAlert,
 
 // Admin back-end: edit history (auditLog) and revoking old public file links.
 Object.assign(exports, require("./admin.js"));
+
+// Customer document links (/d/{token}): public page API, admin send, link upkeep.
+Object.assign(exports, require("./docLinks.js"));
