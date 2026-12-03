@@ -50,6 +50,8 @@ const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
 const KEEP = { days: 30, months: 12, failedDays: 7 };
 const STALE_AFTER = 45 * MIN; // a "running" backup older than this died (timeout)
+// Longest waits for Google operations; together well under the 30-minute function limit.
+const WAIT = { export: 20 * MIN, create: 5 * MIN, import: 15 * MIN, deleteConfirm: MIN, deleteCheck: MIN };
 // Subcollections counted for the restore check (the export itself has everything).
 const GROUPS = ["private", "events", "byBusiness"];
 
@@ -68,6 +70,17 @@ function blobKeyOf(meta) {
 const md5Hex = (buf) => crypto.createHash("md5").update(buf).digest("hex");
 const sum = (list, f) => list.reduce((s, x) => s + (Number(f(x)) || 0), 0);
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+
+/** Wait for a promise, but give up after ms (Google operations can hang). */
+function withTimeout(promise, ms, what) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error(`${what}: no answer from Google after ${Math.round(ms / 60000)} min`), { code: "timeout" })), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 /** Run fn over items, a few at a time. */
 async function inBatches(items, size, fn) {
@@ -116,6 +129,8 @@ function makeBackups(deps) {
   const now = deps.now || (() => Date.now());
   const iso = (ms = now()) => new Date(ms).toISOString();
   const alert = deps.alert || (async () => {});
+  const wait = { ...WAIT, ...(deps.wait || {}) };
+  const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
   const backups = db.collection("backups");
   const stateRef = backups.doc("_state");
   const dbName = (id) => `projects/${projectId}/databases/${id}`;
@@ -143,7 +158,7 @@ function makeBackups(deps) {
         err.code = "busy";
         throw err;
       }
-      if (cur) stale = cur.id;
+      if (cur) stale = cur;
       tx.set(stateRef, { [field]: { id, sinceMs: t } }, { merge: true });
     });
     return stale;
@@ -158,8 +173,8 @@ function makeBackups(deps) {
     const ref = backups.doc(id);
     const stale = await lock("backup", id, t0);
     if (stale) {
-      await backups.doc(stale).set({ status: "failed", error: "Stopped before finishing (time limit).", finishedAtISO: iso() }, { merge: true });
-      await alert(`Backup ${stale} stopped before finishing. A new backup is running now.`);
+      await backups.doc(stale.id).set({ status: "failed", error: "Stopped before finishing (time limit).", finishedAtISO: iso() }, { merge: true });
+      await alert(`Backup ${stale.id} stopped before finishing. A new backup is running now.`);
     }
     await ref.set({ id, date: localDate(t0), trigger, by, status: "running", startedAtISO: iso(t0), startedAt: FieldValue.serverTimestamp() });
 
@@ -169,7 +184,7 @@ function makeBackups(deps) {
       await ensureBucket();
       out.countsBefore = await countDocs(db);
       const [op] = await admin.exportDocuments({ name: dbName("(default)"), outputUriPrefix: gsPrefix(id), collectionIds: [] });
-      await op.promise();
+      await withTimeout(op.promise(), wait.export, "Database export");
       out.countsAfter = await countDocs(db);
       const [exportFiles] = await backupBucket.getFiles({ prefix: `backups/${id}/firestore/` });
       out.firestore = { files: exportFiles.length, bytes: sum(exportFiles, (f) => f.metadata.size) };
@@ -270,6 +285,44 @@ function makeBackups(deps) {
 
   // ---------------------------------------------------------------- restore test
 
+  /** True once the database no longer exists (checked a few times over wait.deleteCheck). */
+  async function databaseGone(databaseId) {
+    const tries = 4;
+    for (let i = 0; i < tries; i++) {
+      try {
+        await admin.getDatabase({ name: dbName(databaseId) });
+      } catch (e) {
+        if (e.code === 5 || /NOT_FOUND/.test(String(e.message))) return true;
+        throw e;
+      }
+      if (i < tries - 1) await sleep(wait.deleteCheck / (tries - 1));
+    }
+    return false;
+  }
+
+  /** A restore test that died (function time limit) never saved a result: record it as failed. */
+  async function recordStaleTest(stale) {
+    const failed = {
+      runId: stale.id,
+      backupId: stale.backupId || null,
+      startedAtISO: iso(stale.sinceMs || now()),
+      finishedAtISO: iso(),
+      status: "failed",
+      ok: false,
+      checks: [{ name: "Restore test ran", ok: false, detail: `Stopped before finishing${stale.stage ? ` (at: ${stale.stage})` : ""}; no result was saved.` }],
+    };
+    // Older runs did not store which backup they tested: find it by its start time.
+    let backupId = stale.backupId || null;
+    if (!backupId) {
+      const snap = await backups.get();
+      const hit = snap.docs.find((d) => d.id !== "_state" && d.data().restoreTest?.status === "running" && d.data().restoreTest?.startedAtISO === failed.startedAtISO);
+      backupId = hit ? hit.id : null;
+    }
+    failed.backupId = backupId;
+    if (backupId) await backups.doc(backupId).set({ restoreTest: failed }, { merge: true });
+    await stateRef.set({ lastRestoreTest: failed }, { merge: true });
+  }
+
   /**
    * Restore a backup into a NEW temporary database (never the live one),
    * compare it, check the files in both copies, delete the temporary database.
@@ -277,9 +330,12 @@ function makeBackups(deps) {
   async function restoreTest({ backupId = null, by = null, trigger = "manual" } = {}) {
     const t0 = now();
     const runId = backupIdOf(t0);
-    await lock("restoreTest", runId, t0);
+    const stale = await lock("restoreTest", runId, t0);
+    if (stale) await recordStaleTest(stale);
     const result = { runId, trigger, by, startedAtISO: iso(t0), checks: [] };
     const check = (name, ok, detail = "") => result.checks.push({ name, ok: !!ok, detail });
+    // Shown in Settings while the test runs (and kept if it dies half-way).
+    const stage = (text) => stateRef.set({ restoreTest: { id: runId, sinceMs: t0, backupId: result.backupId || null, stage: text } }, { merge: true });
     const tempId = `restore-test-${t0.toString(36)}`;
     let created = false;
     try {
@@ -296,11 +352,14 @@ function makeBackups(deps) {
       await backups.doc(b.id).set({ restoreTest: { status: "running", startedAtISO: iso(t0) } }, { merge: true });
 
       // ---- Firestore: import into a temporary database and compare counts
+      await stage("Creating a temporary database");
       const [createOp] = await admin.createDatabase({ parent: `projects/${projectId}`, databaseId: tempId, database: { locationId: location, type: "FIRESTORE_NATIVE" } });
-      await createOp.promise();
       created = true;
+      await withTimeout(createOp.promise(), wait.create, "Creating the temporary database");
+      await stage("Importing the backup into it");
       const [importOp] = await admin.importDocuments({ name: dbName(tempId), inputUriPrefix: gsPrefix(b.id) });
-      await importOp.promise();
+      await withTimeout(importOp.promise(), wait.import, "Importing the backup");
+      await stage("Comparing document counts");
       const restored = await countDocs(deps.openDb(tempId));
       const before = b.countsBefore || {};
       const after = b.countsAfter || before;
@@ -315,6 +374,7 @@ function makeBackups(deps) {
       result.counts = restored;
 
       // ---- Files: every listed file present in both copies, a sample restored and checked
+      await stage("Checking the files in both copies");
       const [mbuf] = await backupBucket.file(`backups/${b.id}/storage-manifest.json`).download();
       const manifest = JSON.parse(mbuf.toString("utf8")).files;
       const blobs = [...new Map(manifest.map((m) => [m.blob, m])).values()];
@@ -352,10 +412,14 @@ function makeBackups(deps) {
       check("Restore test ran", false, String(e.message || e).slice(0, 300));
     } finally {
       if (created) {
+        await stage("Deleting the temporary database").catch(() => {});
         try {
           const [delOp] = await admin.deleteDatabase({ name: dbName(tempId) });
-          await delOp.promise();
-          result.tempDatabaseDeleted = true;
+          // Google's "done" signal for a deleted database may never arrive (it
+          // hung once for 30 minutes), so wait briefly, then check it is gone.
+          await withTimeout(delOp.promise(), wait.deleteConfirm, "Deleting the temporary database").catch(() => {});
+          result.tempDatabaseDeleted = await databaseGone(tempId);
+          if (!result.tempDatabaseDeleted) check("Temporary database deleted", false, `${tempId} still exists; delete it in the Firebase console (Firestore > databases).`);
         } catch (e) {
           result.tempDatabaseDeleted = false;
           check("Temporary database deleted", false, `${tempId}: ${String(e.message || e).slice(0, 200)}`);

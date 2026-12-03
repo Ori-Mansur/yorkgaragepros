@@ -113,7 +113,17 @@ const admin = {
       for (const [k, v] of JSON.parse(buf.toString())) target.store.set(k, v);
     }),
   createDatabase: async ({ databaseId }) => op(async () => databases.set(databaseId, createDb({}))),
-  deleteDatabase: async ({ name }) => op(async () => databases.delete(name.split("/").pop())),
+  // hangDelete: the database is deleted but Google's "done" signal never comes (seen live).
+  hangDelete: false,
+  deleteDatabase: async ({ name }) => {
+    databases.delete(name.split("/").pop());
+    return admin.hangDelete ? [{ promise: () => new Promise(() => {}) }] : op(async () => {});
+  },
+  getDatabase: async ({ name }) => {
+    const id = name.split("/").pop();
+    if (!databases.has(id)) throw Object.assign(new Error(`5 NOT_FOUND: database ${id}`), { code: 5 });
+    return [{ name }];
+  },
 };
 
 // Local S3-compatible server (R2 stand-in): PUT / GET / DELETE / ListObjectsV2 (2 keys per page).
@@ -229,6 +239,8 @@ const deps = {
   r2,
   alert: async (t) => alerts.push(t),
   now: () => clock,
+  wait: { export: 3000, create: 3000, import: 3000, deleteConfirm: 50, deleteCheck: 30 },
+  sleep: async () => {},
 };
 const bk = B.makeBackups(deps);
 const liveBefore = JSON.stringify([...live.store].filter(([k]) => !k.startsWith("backups/")));
@@ -331,6 +343,70 @@ assert.match(t.checks.find((c) => !c.ok).detail, /1 missing/);
 assert.match(alerts.pop(), /restore test FAILED/);
 r2Objects.set(someBlob, saved);
 ok("restore test catches a missing file and texts");
+
+// ---- Google never confirms the delete (what happened live): the test still finishes and saves its result
+admin.hangDelete = true;
+const importsBefore = admin.imports.length;
+t = await bk.restoreTest({});
+admin.hangDelete = false;
+assert.equal(t.ok, true, JSON.stringify(t.checks));
+assert.equal(t.tempDatabaseDeleted, true, "deletion confirmed by checking the database is gone");
+assert.equal(databases.has(admin.imports[importsBefore]), false);
+let st = live.store.get("backups/_state");
+assert.equal(st.restoreTest, null, "lock released");
+assert.equal(st.lastRestoreTest.status, "ok");
+assert.equal(live.store.get(`backups/${t.backupId}`).restoreTest.status, "ok");
+ok("delete confirmation that never comes no longer hangs the restore test; result saved");
+
+// ---- a restore test that died half-way (old code: no backupId in the lock) is recorded as failed,
+//      then the new run goes ahead and saves its own result
+{
+  const deadStart = clock - 50 * 60 * 1000;
+  const deadIso = new Date(deadStart).toISOString();
+  const target = t.backupId;
+  live.store.set(`backups/${target}`, { ...live.store.get(`backups/${target}`), restoreTest: { status: "running", startedAtISO: deadIso } });
+  // a recent lock still blocks
+  live.store.set("backups/_state", { ...live.store.get("backups/_state"), restoreTest: { id: "busy-run", sinceMs: clock - 60000 } });
+  await assert.rejects(bk.restoreTest({}), /already running/);
+  // a lock older than 45 minutes is a run that died
+  live.store.set("backups/_state", { ...live.store.get("backups/_state"), restoreTest: { id: "dead-run", sinceMs: deadStart, stage: "Deleting the temporary database" } });
+  const history = [];
+  const realSet = live.store.set.bind(live.store);
+  live.store.set = (k, v) => {
+    if (k === "backups/_state" || k === `backups/${target}`) history.push([k, JSON.parse(JSON.stringify(v))]);
+    return realSet(k, v);
+  };
+  t = await bk.restoreTest({});
+  live.store.set = realSet;
+  const deadState = history.find(([k, v]) => k === "backups/_state" && v.lastRestoreTest?.runId === "dead-run");
+  assert.ok(deadState, "the dead run is recorded");
+  assert.equal(deadState[1].lastRestoreTest.status, "failed");
+  assert.match(deadState[1].lastRestoreTest.checks[0].detail, /Stopped before finishing \(at: Deleting the temporary database\)/);
+  assert.equal(deadState[1].lastRestoreTest.backupId, target, "found its backup by start time");
+  assert.ok(history.some(([k, v]) => k === `backups/${target}` && v.restoreTest?.runId === "dead-run" && v.restoreTest.status === "failed"), "and marked on that backup");
+  assert.ok(history.some(([k, v]) => k === "backups/_state" && v.restoreTest?.stage === "Importing the backup into it"), "stages are recorded while running");
+  assert.equal(t.ok, true);
+  st = live.store.get("backups/_state");
+  assert.equal(st.lastRestoreTest.runId, t.runId, "the new result is the last one");
+  assert.equal(st.restoreTest, null);
+  assert.equal(live.store.get(`backups/${target}`).restoreTest.status, "ok");
+}
+ok("a restore test that died is recorded as failed (with its stage) and no longer blocks the button");
+
+// ---- a step that never answers is cut off, the test fails cleanly and the temporary database is removed
+{
+  const realImport = admin.importDocuments;
+  admin.importDocuments = async () => [{ promise: () => new Promise(() => {}) }];
+  t = await bk.restoreTest({});
+  admin.importDocuments = realImport;
+  assert.equal(t.ok, false);
+  assert.match(t.checks.find((c) => !c.ok).detail, /Importing the backup: no answer from Google/);
+  assert.equal(t.tempDatabaseDeleted, true);
+  assert.equal([...databases.keys()].filter((k) => k.startsWith("restore-test-")).length, 0);
+  assert.equal(live.store.get("backups/_state").restoreTest, null);
+  assert.match(alerts.pop(), /restore test FAILED/);
+}
+ok("a Google step that never answers is cut off; failure saved and texted; temporary database removed");
 
 // ---- simulated year+ of daily backups: retention and file clean-up in both copies
 await put("booking_photos/temp/only-day-3.jpg", "short-lived photo", "image/jpeg");

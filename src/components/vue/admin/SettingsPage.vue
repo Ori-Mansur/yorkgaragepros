@@ -311,7 +311,9 @@
           and to Cloudflare R2 (off-site). Kept: the last 30 days, one per month for 12 months, and one per year forever. You get a text if
           a backup fails.
         </p>
-        <p v-if="!backupList.length" class="muted">No backups yet.</p>
+        <p v-if="backupMsg" class="adm-msg" :class="backupMsg.kind" style="margin: 0 0 12px; word-break: break-word">{{ backupMsg.text }}</p>
+        <p v-if="!backupsLoaded" class="muted">Loading…</p>
+        <p v-else-if="!backupList.length" class="muted">No backups yet.</p>
         <dl v-else class="adm-kv">
           <dt>Last backup</dt>
           <dd>
@@ -325,24 +327,39 @@
             <dt>Problem</dt>
             <dd style="word-break: break-word">{{ lastBackup.error || lastBackup.r2.error }}</dd>
           </template>
+          <template v-if="lastGood && lastGood.id !== lastBackup.id">
+            <dt>Last good backup</dt>
+            <dd>{{ when(lastGood.startedAtISO) }} <span class="badge" :class="badgeOf(lastGood.status)">{{ statusText(lastGood.status) }}</span></dd>
+          </template>
           <dt>Restore test</dt>
-          <dd v-if="lastTest">
+          <dd v-if="serverTest">
+            <span class="badge unpaid">running</span> since {{ when(isoOf(serverTest.sinceMs)) }}<span v-if="serverTest.stage" class="muted"> · {{ serverTest.stage }}…</span>
+          </dd>
+          <dd v-else-if="staleTest">
+            <span class="badge void">stopped</span> The test started {{ when(isoOf(staleTest.sinceMs)) }} stopped before finishing<span v-if="staleTest.stage">
+              (at: {{ staleTest.stage }})</span
+            >. Run it again.
+          </dd>
+          <dd v-else-if="lastTest">
             {{ when(lastTest.finishedAtISO) }} <span class="badge" :class="badgeOf(lastTest.status)">{{ lastTest.status === "ok" ? "passed" : "failed" }}</span>
-            <span class="muted"> (backup {{ when(idToIso(lastTest.backupId)) }})</span>
+            <span v-if="lastTest.backupId" class="muted"> (backup of {{ when(idToIso(lastTest.backupId)) }})</span>
           </dd>
           <dd v-else class="muted">Not run yet</dd>
         </dl>
-        <ul v-if="lastTest?.checks?.length" class="muted" style="margin: 8px 0 0; padding-left: 18px; font-size: 13px">
+        <ul v-if="!serverTest && !staleTest && lastTest?.checks?.length" class="muted" style="margin: 8px 0 0; padding-left: 18px; font-size: 13px; word-break: break-word">
           <li v-for="c in lastTest.checks" :key="c.name">{{ c.ok ? "✓" : "✗" }} {{ c.name }}: {{ c.detail }}</li>
         </ul>
         <div class="adm-row" style="margin-top: 12px">
-          <button class="adm-btn primary" :disabled="busy || !!backupRunning" @click="backupNow">Back up now</button>
-          <button class="adm-btn" :disabled="busy || !!backupRunning || !backupList.some((b) => b.status === 'ok' || b.status === 'partial')" @click="testRestore">
-            Test restore
-          </button>
+          <button class="adm-btn primary" :disabled="busy || backupBusy" @click="backupNow">Back up now</button>
+          <button class="adm-btn" :disabled="busy || backupBusy || !lastGood" @click="testRestore">Test restore</button>
           <button class="adm-btn small" :disabled="busy" @click="loadBackups">Refresh</button>
         </div>
-        <p v-if="backupRunning" class="adm-msg" style="margin: 12px 0 0">{{ backupRunning }} This can take a few minutes; you can leave this page.</p>
+        <p v-if="serverBackup" class="adm-msg" style="margin: 12px 0 0">
+          Backup running since {{ when(isoOf(serverBackup.sinceMs)) }}. This can take a few minutes; this page updates by itself, and you can leave it.
+        </p>
+        <p v-else-if="serverTest || backupRunning" class="adm-msg" style="margin: 12px 0 0">
+          {{ serverTest ? "Restore test running." : backupRunning }} This can take a few minutes; this page updates by itself, and you can leave it.
+        </p>
         <p class="muted" style="font-size: 13px">
           "Test restore" loads the latest backup into a separate temporary database, compares it with the live counts, checks the files in
           both copies, then deletes the test copy. Live data is never touched.
@@ -375,7 +392,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, ref } from "vue";
+import { computed, inject, onMounted, onUnmounted, ref } from "vue";
 import { addDoc, collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { app, db } from "../../../js/firebase.js";
@@ -713,11 +730,27 @@ function revoke(isDry) {
 }
 
 // ---- Backups (functions/backup.js writes the records; owner reads them)
+// The server's lock in backups/_state says what is running: { backup, restoreTest: { id, sinceMs, stage } }.
+const STALE_MS = 45 * 60 * 1000; // same as the server: a lock older than this was a run that died
 const backupList = ref([]);
 const backupState = ref({});
-const backupRunning = ref("");
+const backupsLoaded = ref(false);
+const backupRunning = ref(""); // this page is waiting for the server's answer
+const backupMsg = ref(null); // { kind: "good" | "bad" | "", text }
+const nowMs = ref(Date.now());
 const lastBackup = computed(() => backupList.value[0] || {});
+const lastGood = computed(() => backupList.value.find((b) => (b.status === "ok" || b.status === "partial") && !b.deletedAtISO) || null);
 const lastTest = computed(() => backupState.value.lastRestoreTest || null);
+const fresh = (lock) => (lock && nowMs.value - (Number(lock.sinceMs) || 0) < STALE_MS ? lock : null);
+const serverBackup = computed(() => fresh(backupState.value.backup));
+const serverTest = computed(() => fresh(backupState.value.restoreTest));
+// A restore test that died without a result (the server records it at the next run).
+const staleTest = computed(() => {
+  const t = backupState.value.restoreTest;
+  return t && !serverTest.value && !(lastTest.value && lastTest.value.runId === t.id) ? t : null;
+});
+const backupBusy = computed(() => !!(backupRunning.value || serverBackup.value || serverTest.value));
+const isoOf = (ms) => (ms ? new Date(Number(ms)).toISOString() : "");
 const when = (isoText) => (isoText ? new Date(isoText).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" }) : "—");
 const idToIso = (id) => (id ? id.replace(/T(\d\d)-(\d\d)-(\d\d)Z$/, "T$1:$2:$3Z") : "");
 const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
@@ -734,41 +767,59 @@ async function loadBackups() {
     ]);
     backupList.value = list.docs.filter((d) => d.id !== "_state").map((d) => ({ id: d.id, ...d.data() }));
     backupState.value = state.exists() ? state.data() : {};
+    nowMs.value = Date.now();
+    if (backupMsg.value?.loadError) backupMsg.value = null;
   } catch (e) {
     console.error(e);
-    error.value = `Backups could not be loaded: ${e.message}`;
+    backupMsg.value = { kind: "bad", text: `Backups could not be loaded: ${e.message}`, loadError: true };
+  } finally {
+    backupsLoaded.value = true;
+    schedulePoll();
   }
 }
 
+// Refresh every 10 s while anything runs on the server (also after the page is reopened).
+let pollTimer = null;
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (backupBusy.value) pollTimer = setTimeout(loadBackups, 10000);
+}
+onUnmounted(() => clearTimeout(pollTimer));
+
 async function callBackup(action, label, done) {
-  error.value = "";
-  notice.value = "";
+  backupMsg.value = null;
   backupRunning.value = label;
-  const poll = setInterval(loadBackups, 15000);
+  setTimeout(loadBackups, 3000); // show the server's "running" state
   try {
     const fn = httpsCallable(getFunctions(app, "northamerica-northeast2"), "backupAdmin", { timeout: 1800000 });
     const res = await fn({ action });
-    notice.value = done(res.data);
+    backupMsg.value = done(res.data);
   } catch (e) {
     console.error(e);
-    error.value = e.message;
-  } finally {
-    clearInterval(poll);
     backupRunning.value = "";
     await loadBackups();
+    // The phone may drop the connection (screen locked, app switched) while the server keeps working.
+    backupMsg.value = backupBusy.value
+      ? { kind: "", text: "Still running on the server. This page updates by itself when it finishes." }
+      : { kind: "bad", text: e.message };
+    return;
   }
+  backupRunning.value = "";
+  await loadBackups();
 }
 function backupNow() {
   callBackup("now", "Backing up…", (r) =>
     r.status === "ok"
-      ? `Backup finished (${size(r.totalBytes || 0)}), saved in Google Cloud and R2.`
+      ? { kind: "good", text: `Backup finished (${size(r.totalBytes || 0)}), saved in Google Cloud and R2.` }
       : r.status === "partial"
-        ? "Backup saved in Google Cloud, but the R2 copy failed (see below)."
-        : `Backup failed: ${r.error || "see below"}`
+        ? { kind: "bad", text: `Backup saved in Google Cloud, but the R2 copy failed: ${r.r2?.error || "see below"}` }
+        : { kind: "bad", text: `Backup failed: ${r.error || "see below"}` }
   );
 }
 function testRestore() {
   if (!confirm("Run a restore test? The latest backup is loaded into a separate temporary database, checked, then deleted. Live data is not touched.")) return;
-  callBackup("restoreTest", "Testing a restore…", (r) => (r.ok ? "Restore test passed." : "Restore test FAILED. See the checks below."));
+  callBackup("restoreTest", "Testing a restore…", (r) =>
+    r.ok ? { kind: "good", text: "Restore test passed. Details below." } : { kind: "bad", text: "Restore test FAILED. See the checks below." }
+  );
 }
 </script>
