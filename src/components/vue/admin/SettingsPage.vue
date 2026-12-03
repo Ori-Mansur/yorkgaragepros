@@ -348,6 +348,7 @@
         </dl>
         <ul v-if="!serverTest && !staleTest && lastTest?.checks?.length" class="muted" style="margin: 8px 0 0; padding-left: 18px; font-size: 13px; word-break: break-word">
           <li v-for="c in lastTest.checks" :key="c.name">{{ c.ok ? "✓" : "✗" }} {{ c.name }}: {{ c.detail }}</li>
+          <li v-if="lastTest.note">{{ lastTest.note }}</li>
         </ul>
         <div class="adm-row" style="margin-top: 12px">
           <button class="adm-btn primary" :disabled="busy || backupBusy" @click="backupNow">Back up now</button>

@@ -113,11 +113,16 @@ const admin = {
       for (const [k, v] of JSON.parse(buf.toString())) target.store.set(k, v);
     }),
   createDatabase: async ({ databaseId }) => op(async () => databases.set(databaseId, createDb({}))),
-  // hangDelete: the database is deleted but Google's "done" signal never comes (seen live).
+  // hangDelete: the database is gone but Google's "done" signal has not come yet (live: ~6 min).
+  // stillDeleting: Google accepted the delete but the database still shows when the wait ends.
+  // failDelete: Google refuses the delete.
   hangDelete: false,
+  stillDeleting: false,
+  failDelete: false,
   deleteDatabase: async ({ name }) => {
-    databases.delete(name.split("/").pop());
-    return admin.hangDelete ? [{ promise: () => new Promise(() => {}) }] : op(async () => {});
+    if (admin.failDelete) throw Object.assign(new Error("7 PERMISSION_DENIED: delete not allowed"), { code: 7 });
+    if (!admin.stillDeleting) databases.delete(name.split("/").pop());
+    return admin.hangDelete || admin.stillDeleting ? [{ promise: () => new Promise(() => {}) }] : op(async () => {});
   },
   getDatabase: async ({ name }) => {
     const id = name.split("/").pop();
@@ -344,7 +349,7 @@ assert.match(alerts.pop(), /restore test FAILED/);
 r2Objects.set(someBlob, saved);
 ok("restore test catches a missing file and texts");
 
-// ---- Google never confirms the delete (what happened live): the test still finishes and saves its result
+// ---- Google is slow to confirm the delete (live: ~6 min): the wait is capped, the test finishes and saves its result
 admin.hangDelete = true;
 const importsBefore = admin.imports.length;
 t = await bk.restoreTest({});
@@ -356,7 +361,27 @@ let st = live.store.get("backups/_state");
 assert.equal(st.restoreTest, null, "lock released");
 assert.equal(st.lastRestoreTest.status, "ok");
 assert.equal(live.store.get(`backups/${t.backupId}`).restoreTest.status, "ok");
-ok("delete confirmation that never comes no longer hangs the restore test; result saved");
+ok("slow delete confirmation: the wait is capped, the database is checked gone, result saved");
+
+// ---- Google accepted the delete but is still finishing it: the restore still passes, with a note
+admin.stillDeleting = true;
+t = await bk.restoreTest({});
+admin.stillDeleting = false;
+assert.equal(t.ok, true, JSON.stringify(t.checks));
+assert.equal(t.tempDatabaseDeleted, "requested");
+assert.match(t.note, /deletion requested/);
+for (const k of [...databases.keys()]) if (k.startsWith("restore-test-")) databases.delete(k); // Google finishes later
+ok("delete still in progress at Google is not a failed restore (noted)");
+
+// ---- Google refuses the delete: that is a failed check, texted
+admin.failDelete = true;
+t = await bk.restoreTest({});
+admin.failDelete = false;
+assert.equal(t.ok, false);
+assert.match(t.checks.find((c) => !c.ok).detail, /PERMISSION_DENIED/);
+assert.match(alerts.pop(), /restore test FAILED/);
+for (const k of [...databases.keys()]) if (k.startsWith("restore-test-")) databases.delete(k);
+ok("a refused delete fails the test and texts");
 
 // ---- a restore test that died half-way (old code: no backupId in the lock) is recorded as failed,
 //      then the new run goes ahead and saves its own result

@@ -50,8 +50,9 @@ const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
 const KEEP = { days: 30, months: 12, failedDays: 7 };
 const STALE_AFTER = 45 * MIN; // a "running" backup older than this died (timeout)
-// Longest waits for Google operations; together well under the 30-minute function limit.
-const WAIT = { export: 20 * MIN, create: 5 * MIN, import: 15 * MIN, deleteConfirm: MIN, deleteCheck: MIN };
+// Longest waits for Google operations; together under the 30-minute function limit
+// (live: create ~1 s, import ~6 s, delete confirmed after ~6 min).
+const WAIT = { export: 20 * MIN, create: 3 * MIN, import: 12 * MIN, deleteConfirm: 8 * MIN, deleteCheck: MIN };
 // Subcollections counted for the restore check (the export itself has everything).
 const GROUPS = ["private", "events", "byBusiness"];
 
@@ -415,11 +416,21 @@ function makeBackups(deps) {
         await stage("Deleting the temporary database").catch(() => {});
         try {
           const [delOp] = await admin.deleteDatabase({ name: dbName(tempId) });
-          // Google's "done" signal for a deleted database may never arrive (it
-          // hung once for 30 minutes), so wait briefly, then check it is gone.
-          await withTimeout(delOp.promise(), wait.deleteConfirm, "Deleting the temporary database").catch(() => {});
-          result.tempDatabaseDeleted = await databaseGone(tempId);
-          if (!result.tempDatabaseDeleted) check("Temporary database deleted", false, `${tempId} still exists; delete it in the Firebase console (Firestore > databases).`);
+          // Google accepted the delete. Its "done" signal took about 6 minutes
+          // live: wait for it, but only up to a limit, then look for the database.
+          const confirmed = await withTimeout(delOp.promise(), wait.deleteConfirm, "Deleting the temporary database").then(
+            () => true,
+            (e) => {
+              if (e.code === "timeout") return false;
+              throw e;
+            }
+          );
+          if (confirmed || (await databaseGone(tempId))) result.tempDatabaseDeleted = true;
+          else {
+            // Deletion accepted but still in progress at Google: not a failed restore.
+            result.tempDatabaseDeleted = "requested";
+            result.note = `Temporary database ${tempId}: deletion requested, Google was still finishing it.`;
+          }
         } catch (e) {
           result.tempDatabaseDeleted = false;
           check("Temporary database deleted", false, `${tempId}: ${String(e.message || e).slice(0, 200)}`);
