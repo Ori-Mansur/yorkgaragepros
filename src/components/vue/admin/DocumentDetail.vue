@@ -18,6 +18,7 @@
             </div>
           </div>
           <div class="adm-row">
+            <button v-if="d.originalPdfPath" class="adm-btn" @click="openOriginal" :disabled="busy">Original PDF</button>
             <button class="adm-btn" @click="viewPdf(false)" :disabled="busy">View PDF</button>
             <button class="adm-btn" @click="viewPdf(true)" :disabled="busy">Download</button>
             <button class="adm-btn primary" @click="openSend(null)" :disabled="busy || d.legacy || d.status === 'void'">Send</button>
@@ -31,6 +32,14 @@
           >
         </p>
         <p v-if="d.status === 'void' && d.voidReason" class="adm-msg bad">Void: {{ d.voidReason }}</p>
+        <p v-if="d.importedFrom" class="adm-msg">
+          Imported from {{ d.importedFrom.system }}<span v-if="d.importedFrom.note">: {{ d.importedFrom.note }}</span>. Amounts are exactly as issued there;
+          "Original PDF" opens the document the customer received.
+        </p>
+        <p v-if="d.bookAdjustment" class="adm-msg">
+          Internal (never shown to the customer): {{ d.bookAdjustment.note }} For the books: revenue {{ money(d.total - bookHst(d)) }}, HST
+          {{ money(bookHst(d)) }}.
+        </p>
         <p v-if="d.totalsEstimated" class="adm-msg">
           Old record: it saved only its line items, so the totals here are recalculated (13% HST assumed) and its payments
           were not tracked. The data cleanup phase will confirm them.
@@ -233,6 +242,7 @@
                   <td data-label="Note">{{ p.voided ? p.voidReason : p.note }}</td>
                   <td>
                     <div class="adm-row" v-if="p.kind !== 'sale'">
+                      <button v-if="p.originalPdfPath" class="adm-btn small" @click="run(() => openStoredPdf(p.originalPdfPath))" :disabled="busy">Original</button>
                       <button class="adm-btn small" @click="receiptPdf(p, false)" :disabled="busy">PDF</button>
                       <button class="adm-btn small" @click="openSend(p)" :disabled="busy || p.voided">Send</button>
                       <button v-if="!p.voided" class="adm-btn small danger" @click="openVoid(p)">Void</button>
@@ -464,6 +474,7 @@ import {
   PAYMENT_METHODS,
   SMALL_OVERPAYMENT,
   STATUS_LABELS,
+  bookHst,
   methodLabel,
   money,
   round2,
@@ -631,6 +642,9 @@ function receiptHistory(p) {
 }
 const paymentPdf = (p) => buildPaymentReceiptPdf({ business: business.value, d: d.value, payment: p, history: receiptHistory(p) });
 
+function openOriginal() {
+  run(() => openStoredPdf(d.value.originalPdfPath));
+}
 async function viewPdf(download) {
   await run(async () => {
     // Old records: open the PDF that was saved at the time.

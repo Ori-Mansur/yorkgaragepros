@@ -113,7 +113,7 @@ import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../../js/firebase.js";
 import { businessPart } from "../../../js/admin/bookkeeping.js";
 import { sortedBusinesses } from "../../../js/admin/businesses.js";
-import { money, normalizeDoc, round2 } from "../../../js/admin/money.js";
+import { bookHst, money, normalizeDoc, round2 } from "../../../js/admin/money.js";
 
 const { businesses } = inject("admin");
 const list = computed(() => sortedBusinesses(businesses.value));
@@ -160,8 +160,8 @@ const totals = computed(() => {
   };
   for (const d of sales.value) {
     if (!inRange(d.issueDate)) continue;
-    add(d.bizId, "revenue", sign(d) * (d.total - d.hst));
-    add(d.bizId, "hst", sign(d) * d.hst);
+    add(d.bizId, "revenue", sign(d) * (d.total - bookHst(d)));
+    add(d.bizId, "hst", sign(d) * bookHst(d));
   }
   for (const p of payments.value) {
     if (p.voided || !inRange(p.date)) continue;
@@ -200,8 +200,8 @@ const months = computed(() => {
   for (const d of sales.value) {
     const r = inRange(d.issueDate) && mine(d.bizId) && byKey[d.issueDate.slice(0, 7)];
     if (!r) continue;
-    r.revenue = round2(r.revenue + sign(d) * (d.total - d.hst));
-    r.hst = round2(r.hst + sign(d) * d.hst);
+    r.revenue = round2(r.revenue + sign(d) * (d.total - bookHst(d)));
+    r.hst = round2(r.hst + sign(d) * bookHst(d));
   }
   for (const p of payments.value) {
     const r = !p.voided && inRange(p.date) && mine(p.bizId) && byKey[String(p.date).slice(0, 7)];

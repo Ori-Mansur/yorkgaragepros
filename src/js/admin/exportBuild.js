@@ -3,7 +3,7 @@
 // from loaded data (no database code, so it can be tested). Everything is by
 // invoice / expense / trip date, never by payment date (except the Payments tab).
 // Uses the same calculations as the admin screens (jobProfit, businessPart...).
-import { round2 } from "./money.js";
+import { bookHst, round2 } from "./money.js";
 import { T5018_THRESHOLD, businessPart, jobProfit, mileageYear, subcontractorYearTotals } from "./bookkeeping.js";
 
 const num = (v) => Number(v) || 0;
@@ -72,12 +72,12 @@ export function buildExport(data, { from, to, bizId = "" }) {
     type: TYPE_LABEL[d.type] || d.type,
     date: d.issueDate,
     customer: d.billTo?.clientName || "",
-    subtotal: round2(sign(d) * (num(d.total) - num(d.hst))),
-    hst: round2(sign(d) * num(d.hst)),
+    subtotal: round2(sign(d) * (num(d.total) - bookHst(d))),
+    hst: round2(sign(d) * bookHst(d)),
     total: round2(sign(d) * num(d.total)),
     status: d.status,
     creditFor: d.revisesNumber || "",
-    note: d.totalsEstimated ? "Old record: totals recalculated from line items" : "",
+    note: d.totalsEstimated ? "Old record: totals recalculated from line items" : d.bookAdjustment ? "Books: total treated as HST-included (internal adjustment)" : "",
   });
   const incomeRows = live.map(incomeRow);
   const incomeTotal = incomeRows.reduce((t, r) => ({ subtotal: round2(t.subtotal + r.subtotal), hst: round2(t.hst + r.hst), total: round2(t.total + r.total) }), { subtotal: 0, hst: 0, total: 0 });
@@ -301,8 +301,8 @@ export function buildExport(data, { from, to, bizId = "" }) {
   const sumFor = (id) => {
     const f = (x) => !id || x.bizId === id;
     const inc = live.filter(f);
-    const revenue = round2(inc.reduce((s, d) => s + sign(d) * (num(d.total) - num(d.hst)), 0));
-    const hst = round2(inc.reduce((s, d) => s + sign(d) * num(d.hst), 0));
+    const revenue = round2(inc.reduce((s, d) => s + sign(d) * (num(d.total) - bookHst(d)), 0));
+    const hst = round2(inc.reduce((s, d) => s + sign(d) * bookHst(d), 0));
     const ex = liveExp.filter(f).map(businessPart);
     const expensesBiz = round2(ex.reduce((s, b) => s + b.subtotal, 0));
     const itc = round2(ex.reduce((s, b) => s + b.hst, 0));

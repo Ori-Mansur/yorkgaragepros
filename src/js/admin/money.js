@@ -37,6 +37,13 @@ export const money = (n) => {
   return `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
+/**
+ * HST for the books. Normally the HST on the document; a document can carry
+ * an internal bookAdjustment (e.g. HST left off by mistake and absorbed:
+ * the total is treated as HST-included). Never shown to the customer.
+ */
+export const bookHst = (d) => round2(d?.bookAdjustment?.hst ?? d?.hst ?? 0);
+
 export const methodLabel = (value) =>
   PAYMENT_METHODS.find((m) => m.value === value)?.label || value || "";
 

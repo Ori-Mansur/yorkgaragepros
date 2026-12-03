@@ -1,0 +1,10 @@
+{
+  "name": "ygp-migration-tools",
+  "private": true,
+  "description": "Phase 8: local, owner-run data audit / migration tools. Reads source files from ../../migration-data (git-ignored). Never deployed.",
+  "type": "commonjs",
+  "dependencies": {
+    "firebase-admin": "13.10.0",
+    "pdf-lib": "1.17.1"
+  }
+}

@@ -1,7 +1,7 @@
 // src/js/admin/bookkeeping.js
 // Pure calculations for expenses, mileage, job profit, partner shares,
 // subcontractors and warranty (no database code, so they can be tested alone).
-import { round2 } from "./money.js";
+import { bookHst, round2 } from "./money.js";
 
 /**
  * CRA Form T2125 expense lines (starting list; each business can edit its own
@@ -91,7 +91,7 @@ export function jobProfit({ doc, costing, expenses = [], partner = null, jobCost
   // Revenue before HST, less credit notes on this invoice (credits include HST,
   // so they are converted at the invoice's own before-HST ratio).
   const gross = num(doc?.total);
-  const beforeHst = gross - num(doc?.hst);
+  const beforeHst = gross - bookHst(doc);
   const ratio = gross ? beforeHst / gross : 1;
   const revenue = round2(beforeHst - num(doc?.creditTotal) * ratio);
 

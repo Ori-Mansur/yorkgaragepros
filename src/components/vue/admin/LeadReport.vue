@@ -69,7 +69,7 @@ import { computed, inject, onMounted, ref } from "vue";
 import { collectionGroup, getDocs, query, where } from "firebase/firestore";
 import { db } from "../../../js/firebase.js";
 import { listDocuments } from "../../../js/admin/docService.js";
-import { money, round2 } from "../../../js/admin/money.js";
+import { bookHst, money, round2 } from "../../../js/admin/money.js";
 
 const { business } = inject("admin");
 const year = new Date().getFullYear();
@@ -107,7 +107,7 @@ const rows = computed(() => {
     if (d.type === "INVOICE" || d.type === "RECEIPT") {
       const c = costing.value[d.id];
       const r = row(c?.leadSource || "Not set");
-      const revenue = round2(d.total - d.hst);
+      const revenue = round2(d.total - bookHst(d));
       const lead = Number(c?.leadCost) || 0;
       r.jobs += 1;
       r.revenue = round2(r.revenue + revenue);
@@ -123,7 +123,7 @@ const rows = computed(() => {
       // A credit reduces the revenue (and profit) of the original job's source.
       const c = costing.value[d.revisesDocId] || costing.value[byId[d.revisesDocId]?.convertedFrom];
       const r = row(c?.leadSource || "Not set");
-      const credit = round2(d.total - d.hst);
+      const credit = round2(d.total - bookHst(d));
       r.revenue = round2(r.revenue - credit);
       r.profit = round2(r.profit - credit);
     }
