@@ -25,3 +25,6 @@ pnpm-debug.log*
 
 # Migration source files (customer personal data): never commit, push or deploy
 migration-data/
+# Output of tests/admin-harness/export.test.mjs when run without an output folder
+/export-test*.xlsx
+/export-test*_csv.zip
