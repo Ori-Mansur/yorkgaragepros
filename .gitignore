@@ -22,3 +22,6 @@ pnpm-debug.log*
 
 # jetbrains setting folder
 .idea/
+
+# Migration source files (customer personal data): never commit, push or deploy
+migration-data/
