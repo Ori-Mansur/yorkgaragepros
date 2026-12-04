@@ -28,18 +28,39 @@
           </label>
           <label class="input-wrapper"><span class="field-hint">Status
             </span><select v-model="filters.status">
-              <option value="">Any status</option>
+              <option value="">All except voided</option>
+              <option value="all">All (including voided)</option>
+              <option value="void">Voided</option>
               <option value="owing">Balance owing</option>
-              <option v-for="(label, key) in STATUS_LABELS" :key="key" :value="key">{{ label }}</option>
+              <template v-for="(label, key) in STATUS_LABELS" :key="key"><option v-if="key !== 'void'" :value="key">{{ label }}</option></template>
             </select>
           </label>
         </div>
       </section>
 
-      <div class="adm-row" style="margin-bottom: 12px; gap: 20px">
-        <span class="muted">{{ filtered.length }} shown</span>
-        <span>Outstanding on shown invoices: <strong>{{ money(outstanding) }}</strong></span>
-      </div>
+      <section class="section-group">
+        <div class="adm-table-wrap">
+          <table class="adm-table cards">
+            <thead>
+              <tr>
+                <th>Shown</th>
+                <th class="num">Total invoiced</th>
+                <th class="num">Total paid</th>
+                <th class="num">Balance owing</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-label="Shown">{{ filtered.length }}</td>
+                <td data-label="Total invoiced" class="num"><strong>{{ summary.estimated ? "≈ " : "" }}{{ money(summary.invoiced) }}</strong></td>
+                <td data-label="Total paid" class="num"><strong>{{ money(summary.paid) }}</strong></td>
+                <td data-label="Balance owing" class="num"><strong>{{ money(summary.owing) }}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="font-size: 12px; margin: 6px 0 0">Invoices and sales receipts in the list above, less credit notes. Quotes and voided documents are never counted.</p>
+      </section>
 
       <section class="section-group">
         <div class="adm-table-wrap">
@@ -119,9 +140,11 @@ const filtered = computed(() => {
   const q = filters.q.trim().toLowerCase();
   return docs.value.filter((d) => {
     if (filters.type && d.type !== filters.type) return false;
-    if (filters.status === "owing") {
+    if (filters.status === "") {
+      if (d.status === "void") return false; // default: everything except voided
+    } else if (filters.status === "owing") {
       if (!(d.type === "INVOICE" && !["void", "unknown"].includes(d.status) && d.balance > 0.004)) return false;
-    } else if (filters.status && d.status !== filters.status) return false;
+    } else if (filters.status !== "all" && d.status !== filters.status) return false;
     if (!q) return true;
     const hay = [d.number, d.billTo?.clientName, d.billTo?.phone, d.billTo?.email, d.billTo?.address, d.promoLabel]
       .join(" ")
@@ -130,13 +153,25 @@ const filtered = computed(() => {
   });
 });
 
-const outstanding = computed(() =>
-  round2(
-    filtered.value
-      .filter((d) => d.type === "INVOICE" && !["void", "unknown"].includes(d.status) && d.balance > 0)
-      .reduce((s, d) => s + d.balance, 0)
-  )
-);
+// Totals of what is shown. Voided documents never count (even under "Voided" / "All").
+// Invoiced = invoices + sales receipts - credit notes; owing = invoice balances
+// (old invoices with no payment tracking excluded, as on the Overview).
+const summary = computed(() => {
+  let invoiced = 0;
+  let paid = 0;
+  let owing = 0;
+  let estimated = false;
+  for (const d of filtered.value) {
+    if (d.status === "void") continue;
+    if (d.type === "INVOICE" || d.type === "RECEIPT") {
+      invoiced += Number(d.total) || 0;
+      paid += Number(d.amountPaid) || 0;
+      if (d.totalsEstimated) estimated = true;
+      if (d.type === "INVOICE" && d.status !== "unknown" && d.balance > 0) owing += d.balance;
+    } else if (d.type === "CREDIT_NOTE") invoiced -= Number(d.total) || 0;
+  }
+  return { invoiced: round2(invoiced), paid: round2(paid), owing: round2(owing), estimated };
+});
 
 const open = (id) => (window.location.href = link(`documents/${id}/`));
 
