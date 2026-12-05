@@ -4,7 +4,7 @@
 // invoice / expense / trip date, never by payment date (except the Payments tab).
 // Uses the same calculations as the admin screens (jobProfit, businessPart...).
 import { bookHst, round2 } from "./money.js";
-import { T5018_THRESHOLD, businessPart, jobProfit, mileageYear, subcontractorYearTotals } from "./bookkeeping.js";
+import { T5018_THRESHOLD, businessPart, countsExpense, formatHstNumber, jobProfit, mileageYear, subcontractorYearTotals } from "./bookkeeping.js";
 
 const num = (v) => Number(v) || 0;
 const TYPE_LABEL = { INVOICE: "Invoice", RECEIPT: "Sales receipt", CREDIT_NOTE: "Credit note", QUOTE: "Quote" };
@@ -140,7 +140,7 @@ export function buildExport(data, { from, to, bizId = "" }) {
 
   // ---------------------------------------------------------------- Expenses
   const used = new Set();
-  const liveExp = expenses.filter((e) => !e.voided && inR(e.date)).sort((a, b) => a.date.localeCompare(b.date));
+  const liveExp = expenses.filter((e) => countsExpense(e) && inR(e.date)).sort((a, b) => a.date.localeCompare(b.date));
   const receiptNames = {};
   for (const e of liveExp) if (e.receiptPath) receiptNames[e.id] = receiptFileName(e, used);
   const expRows = liveExp.map((e) => {
@@ -155,6 +155,7 @@ export function buildExport(data, { from, to, bizId = "" }) {
       subcontractor: e.subcontractorName || "",
       subtotal: num(e.subtotal),
       hst: num(e.hst),
+      supplierHst: formatHstNumber(e.vendorHstNumber),
       total: num(e.total),
       pct: b.pct,
       bizSubtotal: b.subtotal,
@@ -167,7 +168,7 @@ export function buildExport(data, { from, to, bizId = "" }) {
   const expTotal = expRows.reduce((t, r) => ({ subtotal: round2(t.subtotal + r.subtotal), hst: round2(t.hst + r.hst), total: round2(t.total + r.total), bizSubtotal: round2(t.bizSubtotal + r.bizSubtotal), bizHst: round2(t.bizHst + r.bizHst) }), { subtotal: 0, hst: 0, total: 0, bizSubtotal: 0, bizHst: 0 });
   tab(
     "Expenses",
-    [T("business", "Business"), T("date", "Date", 12), T("vendor", "Vendor", 24), T("code", "T2125 line", 10), T("category", "Category", 30), T("job", "Job / overhead", 14), T("subcontractor", "Subcontractor", 18), M("subtotal", "Subtotal"), M("hst", "HST paid"), M("total", "Total"), N("pct", "Business %", 10), M("bizSubtotal", "Business portion"), M("bizHst", "Business HST (ITC)"), T("method", "Paid with", 12), T("receipt", "Receipt file", 30), T("note", "Note", 24)],
+    [T("business", "Business"), T("date", "Date", 12), T("vendor", "Vendor", 24), T("code", "T2125 line", 10), T("category", "Category", 30), T("job", "Job / overhead", 14), T("subcontractor", "Subcontractor", 18), M("subtotal", "Subtotal"), M("hst", "HST paid"), T("supplierHst", "Supplier HST #", 18), M("total", "Total"), N("pct", "Business %", 10), M("bizSubtotal", "Business portion"), M("bizHst", "Business HST (ITC)"), T("method", "Paid with", 12), T("receipt", "Receipt file", 30), T("note", "Note", 24)],
     [...expRows, { business: "TOTAL", ...expTotal, __bold: true }],
     "Every expense by date. Business portion = amount x business-use %; only the business portion counts."
   );
@@ -375,13 +376,14 @@ function buildChecks({ data, live, liveExp, jobs, expByJob, trips, from, to, biz
 
   add("warn", "Expenses with no receipt file", liveExp.filter((e) => !e.receiptPath).map(ex), "CRA expects a receipt for each expense and ITC claim.");
   add("warn", "Expenses with no category", liveExp.filter((e) => !e.category).map(ex), "They cannot be placed on a T2125 line.");
+  add("warn", "Expenses with HST paid but no supplier HST number", liveExp.filter((e) => num(e.hst) > 0 && !String(e.vendorHstNumber || "").trim()).map(ex), "An input tax credit needs the supplier's GST/HST number on file (purchases of $30 or more). Add it on the vendor, then re-save the expense.");
   add("warn", "Expenses with $0 HST", liveExp.filter((e) => !(num(e.hst) > 0)).map(ex), "Fine if the vendor charged no HST (e.g. not registered); otherwise an ITC is missing.");
   add("warn", "Invoices with no customer name", live.filter((d) => !String(d.billTo?.clientName || "").trim()).map((d) => `${d.number} ${d.issueDate} (${bname(d.bizId)})`), "CRA requires the customer's name on invoices.");
   add("info", "Invoices with no customer address", live.filter((d) => String(d.billTo?.clientName || "").trim() && !String(d.billTo?.address || "").trim()).map((d) => `${d.number} ${d.billTo.clientName}`));
   add(
     "warn",
     "Jobs with estimate-only costs (no actual expenses linked)",
-    jobs.filter((d) => !(expByJob[d.id] || []).some((e) => !e.voided) && (d.costing?.summary?.goodsCost || d.costing?.jobCosts?.length)).map((d) => `${d.number} ${d.issueDate} ${d.billTo?.clientName || ""}`),
+    jobs.filter((d) => !(expByJob[d.id] || []).some(countsExpense) && (d.costing?.summary?.goodsCost || d.costing?.jobCosts?.length)).map((d) => `${d.number} ${d.issueDate} ${d.billTo?.clientName || ""}`),
     "Job profit uses the quote's estimates; add the real receipts to the job."
   );
   add("info", "Old records with recalculated totals", live.filter((d) => d.totalsEstimated).map((d) => `${d.number} ${d.issueDate}`), "Created before phase 2; totals rebuilt from line items (13% HST assumed). The data cleanup will confirm them.");

@@ -38,6 +38,8 @@
           <details class="more-menu">
             <summary>More ▾</summary>
             <div class="more-list">
+              <a :href="link('vendors/')">Vendors</a>
+              <a :href="link('recurring/')">Recurring expenses</a>
               <a :href="link('warranty/')">Warranty</a>
               <a :href="link('subcontractors/')">Subcontractors</a>
               <a :href="link('partners/')">Partners</a>

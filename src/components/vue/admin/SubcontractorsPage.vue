@@ -95,7 +95,7 @@
 <script setup>
 import { computed, inject, onMounted, ref } from "vue";
 import { loadExpenses, loadSubcontractors, saveSubcontractor } from "../../../js/admin/expenses.js";
-import { T5018_THRESHOLD, businessPart, subcontractorYearTotals } from "../../../js/admin/bookkeeping.js";
+import { T5018_THRESHOLD, businessPart, countsExpense, subcontractorYearTotals } from "../../../js/admin/bookkeeping.js";
 import { money } from "../../../js/admin/money.js";
 
 const { business, link } = inject("admin");
@@ -114,7 +114,7 @@ const dlgError = ref("");
 
 const totals = computed(() => subcontractorYearTotals(expenses.value, year.value));
 const flagged = computed(() => Object.values(totals.value).filter((t) => t.t5018).map((t) => ({ ...t, name: subs.value.find((s) => s.id === t.subcontractorId)?.name || t.name })));
-const payments = computed(() => expenses.value.filter((e) => !e.voided && e.subcontractorId === filter.value && String(e.date).startsWith(String(year.value))));
+const payments = computed(() => expenses.value.filter((e) => countsExpense(e) && e.subcontractorId === filter.value && String(e.date).startsWith(String(year.value))));
 
 async function load() {
   try {

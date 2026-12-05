@@ -257,3 +257,6 @@ Object.assign(exports, require("./docLinks.js"));
 
 // Backups: daily Firestore export + Storage files to a Google bucket and Cloudflare R2.
 Object.assign(exports, require("./backup.js"));
+
+// Daily reminders to the owner: recurring expense drafts, HST deadlines, overdue balances.
+Object.assign(exports, require("./reminders.js"));

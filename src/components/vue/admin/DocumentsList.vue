@@ -32,6 +32,7 @@
               <option value="all">All (including voided)</option>
               <option value="void">Voided</option>
               <option value="owing">Balance owing</option>
+              <option value="overdue">Overdue (past due date)</option>
               <template v-for="(label, key) in STATUS_LABELS" :key="key"><option v-if="key !== 'void'" :value="key">{{ label }}</option></template>
             </select>
           </label>
@@ -110,7 +111,8 @@
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { listDocuments } from "../../../js/admin/docService.js";
 import { inject } from "vue";
-import { DOC_TYPES, STATUS_LABELS, money, round2 } from "../../../js/admin/money.js";
+import { DOC_TYPES, STATUS_LABELS, money, round2, todayISO } from "../../../js/admin/money.js";
+import { overdueInvoices } from "../../../js/admin/reminders.js";
 
 const docs = ref([]);
 // Current business (from the URL, resolved by AdminGate).
@@ -134,6 +136,8 @@ watch(filters, () => {
 });
 
 
+const overdueIds = computed(() => new Set(overdueInvoices(docs.value, todayISO()).map((d) => d.id)));
+
 const typeLabel = (d) => (d.type === "QUOTE" && d.quoteKind === "estimate" ? "Estimate" : DOC_TYPES[d.type] || d.type);
 
 const filtered = computed(() => {
@@ -142,6 +146,8 @@ const filtered = computed(() => {
     if (filters.type && d.type !== filters.type) return false;
     if (filters.status === "") {
       if (d.status === "void") return false; // default: everything except voided
+    } else if (filters.status === "overdue") {
+      if (!overdueIds.value.has(d.id)) return false;
     } else if (filters.status === "owing") {
       if (!(d.type === "INVOICE" && !["void", "unknown"].includes(d.status) && d.balance > 0.004)) return false;
     } else if (filters.status !== "all" && d.status !== filters.status) return false;

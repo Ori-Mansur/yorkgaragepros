@@ -30,6 +30,9 @@ export function blankBusiness() {
     legalName: "",
     slug: "",
     hstNumber: "",
+    // HST return: how often it is filed and the fiscal year end (MM-DD). A sole
+    // proprietor (individual) with a Dec 31 year end pays by Apr 30, files by Jun 15.
+    hstFiling: { frequency: "annual", fiscalYearEnd: "12-31", individual: true },
     phone: "",
     email: "",
     replyTo: "",

@@ -20,6 +20,7 @@ import { getBlob, ref as storageRef, uploadBytes } from "firebase/storage";
 import { db, storage } from "../firebase.js";
 import { currentUser } from "../adminAuth.js";
 import { round2 } from "./money.js";
+import { normalizeHstNumber, validHstNumber } from "./bookkeeping.js";
 
 function stamp(extra = {}) {
   const u = currentUser();
@@ -52,6 +53,8 @@ function cleanExpense(e, bizId) {
   if (Math.abs(round2(subtotal + hst) - total) > 0.05) throw new Error("Subtotal + HST does not match the total.");
   const pct = e.businessPct === "" || e.businessPct == null ? 100 : Number(e.businessPct);
   if (!(pct >= 0 && pct <= 100)) throw new Error("Business use must be 0 to 100%.");
+  const hstNo = normalizeHstNumber(e.vendorHstNumber);
+  if (hstNo && !validHstNumber(hstNo)) throw new Error("Supplier GST/HST number must be 9 digits + RT + 4 digits, e.g. 123456789 RT0001.");
   return {
     bizId,
     date: e.date,
@@ -68,6 +71,9 @@ function cleanExpense(e, bizId) {
     subcontractorName: e.subcontractorName || "",
     businessPct: pct,
     note: String(e.note || "").trim(),
+    // Vendor link (vendors.js) and the supplier's GST/HST number for the input tax credit.
+    vendorId: e.vendorId || null,
+    vendorHstNumber: hstNo,
   };
 }
 
@@ -90,6 +96,10 @@ export async function saveExpense(bizId, e, file) {
   return id;
 }
 export const voidExpense = (id, reason) => voidRecord("expenses", id, reason);
+
+/** A recurring-expense draft counts only once confirmed here. */
+export const confirmDraftExpense = (id) =>
+  updateDoc(doc(db, "expenses", id), stamp({ draft: false, needsReceipt: false, confirmedAtISO: new Date().toISOString() }));
 
 /** Open a private receipt (admins only) without any public link. */
 export async function openReceipt(path) {
@@ -236,5 +246,14 @@ export async function saveJobDates(docId, { installDate, warrantyEndDate }) {
     const ref = doc(db, "documents", docId);
     await tx.get(ref);
     tx.update(ref, stamp({ installDate: installDate || "", warrantyEndDate: warrantyEndDate || "" }));
+  });
+}
+
+/** What an open balance is waiting for (internal note, e.g. "weather stripping"). */
+export async function saveBalanceNote(docId, note) {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, "documents", docId);
+    await tx.get(ref);
+    tx.update(ref, stamp({ balanceNote: String(note || "").trim().slice(0, 120) }));
   });
 }

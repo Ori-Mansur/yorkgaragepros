@@ -32,6 +32,60 @@
       <p v-if="loading" class="muted">Loading…</p>
       <template v-else>
         <section class="section-group">
+          <label class="section-label">HST deadlines</label>
+          <div class="adm-table-wrap">
+            <table class="adm-table cards">
+              <thead>
+                <tr><th>Return</th><th>Filing</th><th>Next payment due</th><th>Next return due</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="h in hstRows" :key="h.key">
+                  <td data-label="Return"><strong>{{ h.names }}</strong><div class="muted" style="font-size: 11px">{{ h.hstNumber || "no HST number" }}</div></td>
+                  <td data-label="Filing">{{ h.label }}<span v-if="h.isDefault" class="muted"> (default)</span></td>
+                  <td data-label="Next payment due">
+                    <template v-if="h.payment">{{ longDate(h.payment.date) }} <span class="badge" :class="h.payment.daysLeft <= 30 ? 'partially_paid' : 'open'">{{ h.payment.daysLeft }} days</span><div class="muted" style="font-size: 11px">{{ h.payment.start }} to {{ h.payment.end }}</div></template>
+                  </td>
+                  <td data-label="Next return due">
+                    <template v-if="h.filing">{{ longDate(h.filing.date) }} <span class="badge" :class="h.filing.daysLeft <= 30 ? 'partially_paid' : 'open'">{{ h.filing.daysLeft }} days</span><div class="muted" style="font-size: 11px">{{ h.filing.start }} to {{ h.filing.end }}</div></template>
+                  </td>
+                  <td><a class="adm-btn small" href="/admin/overview/export/">HST summary</a></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted" style="font-size: 12px">
+            Businesses with the same HST number file one return together. Filing frequency and fiscal year end are set per business in
+            <a href="/admin/settings/" style="color: #fcd34d">Settings</a>. You get a text 30 and 7 days before each date.
+          </p>
+        </section>
+
+        <section class="section-group">
+          <label class="section-label">Overdue balances ({{ overdue.length }}<template v-if="overdue.length">, {{ money(overdueTotal) }}</template>)</label>
+          <p v-if="!overdue.length" class="muted">Nothing overdue.</p>
+          <div v-else class="adm-table-wrap">
+            <table class="adm-table cards">
+              <thead>
+                <tr><th>Invoice</th><th>Customer</th><th>Due</th><th class="num">Days overdue</th><th class="num">Balance</th><th>Waiting for</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="d in overdue" :key="d.id">
+                  <td data-label="Invoice"><a :href="docLink(d)" style="color: #fcd34d"><strong>{{ d.number }}</strong></a><div class="muted" style="font-size: 11px">{{ businesses[d.bizId]?.name }}</div></td>
+                  <td data-label="Customer">{{ d.clientName || "—" }}</td>
+                  <td data-label="Due" style="white-space: nowrap">{{ d.dueOn }}</td>
+                  <td data-label="Days overdue" class="num">{{ d.daysOverdue }}</td>
+                  <td data-label="Balance" class="num"><strong>{{ money(d.balance) }}</strong></td>
+                  <td data-label="Waiting for">{{ d.balanceNote || "—" }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted" style="font-size: 12px">
+            Invoices past their due date with a balance owing. Add what a balance is waiting for on the invoice. You get one short text each
+            Monday; customers are never messaged automatically.
+          </p>
+        </section>
+
+        <section class="section-group">
           <label class="section-label">{{ from }} to {{ to }}</label>
           <div class="adm-table-wrap">
             <table class="adm-table cards">
@@ -109,11 +163,12 @@
 
 <script setup>
 import { computed, inject, onMounted, ref } from "vue";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, collectionGroup, getDocs } from "firebase/firestore";
 import { db } from "../../../js/firebase.js";
-import { businessPart } from "../../../js/admin/bookkeeping.js";
+import { businessPart, countsExpense, formatHstNumber } from "../../../js/admin/bookkeeping.js";
 import { sortedBusinesses } from "../../../js/admin/businesses.js";
-import { bookHst, money, normalizeDoc, round2 } from "../../../js/admin/money.js";
+import { bookHst, money, normalizeDoc, round2, todayISO } from "../../../js/admin/money.js";
+import { HST_FREQUENCIES, hstSchedule, longDate, overdueInvoices } from "../../../js/admin/reminders.js";
 
 const { businesses } = inject("admin");
 const list = computed(() => sortedBusinesses(businesses.value));
@@ -172,7 +227,7 @@ const totals = computed(() => {
     if (d.type === "INVOICE" && !["void", "unknown"].includes(d.status) && d.balance > 0) add(d.bizId, "outstanding", d.balance);
   }
   for (const e of expenses.value) {
-    if (e.voided || !inRange(e.date)) continue;
+    if (!countsExpense(e) || !inRange(e.date)) continue;
     const b = businessPart(e);
     add(e.bizId, "expenses", b.subtotal);
     add(e.bizId, "hstPaid", b.hst);
@@ -208,7 +263,7 @@ const months = computed(() => {
     if (r) r.received = round2(r.received + (Number(p.amount) || 0));
   }
   for (const e of expenses.value) {
-    const r = !e.voided && inRange(e.date) && mine(e.bizId) && byKey[String(e.date).slice(0, 7)];
+    const r = countsExpense(e) && inRange(e.date) && mine(e.bizId) && byKey[String(e.date).slice(0, 7)];
     if (!r) continue;
     const b = businessPart(e);
     r.expenses = round2(r.expenses + b.subtotal);
@@ -239,13 +294,45 @@ const monthTotal = computed(() =>
   )
 );
 
+// ---- HST deadlines: one row per HST number (businesses sharing it file one return)
+const today = todayISO();
+const hstRows = computed(() => {
+  const groups = {};
+  for (const b of list.value.filter((x) => x.active !== false)) {
+    const k = String(b.hstNumber || "").replace(/\s/g, "") || b.id;
+    (groups[k] ||= []).push(b);
+  }
+  return Object.entries(groups).map(([key, bs]) => {
+    const s = hstSchedule(bs[0], today);
+    return {
+      key,
+      names: bs.map((b) => b.name).join(" + "),
+      hstNumber: formatHstNumber(bs[0].hstNumber),
+      label: `${HST_FREQUENCIES.find((f) => f.value === s.settings.frequency)?.label}, year end ${s.settings.fiscalYearEnd}`,
+      isDefault: s.settings.isDefault,
+      payment: s.nextPayment,
+      filing: s.nextFiling,
+    };
+  });
+});
+
+// ---- Overdue balances (owner only; never sent to customers)
+const bills = ref({});
+const overdue = computed(() => overdueInvoices(docs.value, today).map((d) => ({ ...d, clientName: bills.value[d.id]?.clientName || "" })));
+const overdueTotal = computed(() => round2(overdue.value.reduce((s, d) => s + d.balance, 0)));
+const docLink = (d) => `/admin/${businesses.value[d.bizId]?.slug || d.bizId}/documents/${d.id}/`;
+
 onMounted(async () => {
   try {
     // Owner only: reads every business (the rules allow nothing less for this page).
     const legacyOwner = Object.values(businesses.value).find((b) => b.ownsLegacyRecords)?.id || null;
-    const [d, p, e, t, po] = await Promise.all(
-      ["documents", "payments", "expenses", "mileage", "partnerPayouts"].map((c) => getDocs(collection(db, c)))
-    );
+    const [d, p, e, t, po, priv] = await Promise.all([
+      ...["documents", "payments", "expenses", "mileage", "partnerPayouts"].map((c) => getDocs(collection(db, c))),
+      getDocs(collectionGroup(db, "private")),
+    ]);
+    priv.forEach((x) => {
+      if (x.id === "billTo" && x.ref.parent.parent) bills.value[x.ref.parent.parent.id] = x.data();
+    });
     expenses.value = e.docs.map((x) => ({ id: x.id, ...x.data() }));
     trips.value = t.docs.map((x) => ({ id: x.id, ...x.data() }));
     payouts.value = po.docs.map((x) => ({ id: x.id, ...x.data() }));

@@ -44,10 +44,27 @@ export function businessPart(e) {
   return { pct, subtotal: round2((num(e.subtotal) * pct) / 100), hst: round2((num(e.hst) * pct) / 100), total: round2((num(e.total) * pct) / 100) };
 }
 
-/** Totals of a list of expenses (void ones skipped): business amounts only. */
+/**
+ * GST/HST registration numbers: 9-digit business number + "RT" + 4 digits.
+ * Stored without spaces ("721480762RT0001"), shown as "72148 0762 RT0001".
+ */
+export const normalizeHstNumber = (s) => String(s || "").toUpperCase().replace(/[\s-]/g, "");
+export const validHstNumber = (s) => /^\d{9}RT\d{4}$/.test(normalizeHstNumber(s));
+export const formatHstNumber = (s) => {
+  const n = normalizeHstNumber(s);
+  return /^\d{9}RT\d{4}$/.test(n) ? `${n.slice(0, 5)} ${n.slice(5, 9)} ${n.slice(9)}` : String(s || "").trim();
+};
+
+/**
+ * Whether an expense counts in any total: not void, and not a draft. Drafts
+ * (e.g. from a recurring expense, marked "Needs receipt") count only once confirmed.
+ */
+export const countsExpense = (e) => !!e && !e.voided && !e.draft;
+
+/** Totals of a list of expenses (void ones and drafts skipped): business amounts only. */
 export function expenseTotals(list) {
   return list
-    .filter((e) => !e.voided)
+    .filter(countsExpense)
     .reduce(
       (t, e) => {
         const b = businessPart(e);
@@ -95,7 +112,7 @@ export function jobProfit({ doc, costing, expenses = [], partner = null, jobCost
   const ratio = gross ? beforeHst / gross : 1;
   const revenue = round2(beforeHst - num(doc?.creditTotal) * ratio);
 
-  const live = expenses.filter((e) => !e.voided);
+  const live = expenses.filter(countsExpense);
   const subs = live.filter((e) => e.subcontractorId);
   const pool = live.filter((e) => !e.subcontractorId);
   const used = new Set();
@@ -172,7 +189,7 @@ export function mileageYear(trips, year = {}) {
 export function subcontractorYearTotals(expenses, yearNumber) {
   const out = {};
   for (const e of expenses) {
-    if (e.voided || !e.subcontractorId || !String(e.date || "").startsWith(String(yearNumber))) continue;
+    if (!countsExpense(e) || !e.subcontractorId || !String(e.date || "").startsWith(String(yearNumber))) continue;
     const t = (out[e.subcontractorId] ||= { subcontractorId: e.subcontractorId, name: e.subcontractorName || "", total: 0, hst: 0, payments: 0 });
     const b = businessPart(e);
     t.total = round2(t.total + b.subtotal);

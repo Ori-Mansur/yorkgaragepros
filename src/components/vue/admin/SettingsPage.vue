@@ -72,6 +72,14 @@
               <input v-model.trim="edit.slug" placeholder="e.g. tireswap" />
             </label>
             <label class="input-wrapper"><span class="field-hint">HST number</span><input v-model="edit.hstNumber" /></label>
+            <label class="input-wrapper">
+              <span class="field-hint">HST filing frequency</span>
+              <select v-model="edit.hstFiling.frequency">
+                <option v-for="f in HST_FREQUENCIES" :key="f.value" :value="f.value">{{ f.label }}</option>
+              </select>
+            </label>
+            <label class="input-wrapper"><span class="field-hint">Fiscal year end (MM-DD)</span><input v-model.trim="edit.hstFiling.fiscalYearEnd" placeholder="12-31" inputmode="numeric" /></label>
+            <label class="adm-row" style="font-size: 14px"><input type="checkbox" v-model="edit.hstFiling.individual" /> Sole proprietor (Dec 31 year end: pay by Apr 30, file by Jun 15)</label>
             <label class="input-wrapper"><span class="field-hint">Phone</span><input v-model="edit.phone" /></label>
             <label class="input-wrapper"><span class="field-hint">Email shown on documents</span><input v-model="edit.email" /></label>
             <label class="input-wrapper"><span class="field-hint">Customer replies go to</span><input v-model="edit.replyTo" /></label>
@@ -417,6 +425,7 @@ import { decodeVin, validateVin } from "../../../js/admin/vin.js";
 import { LEAD_SOURCES } from "../../../js/admin/pricing.js";
 import { T2125_CATEGORIES } from "../../../js/admin/bookkeeping.js";
 import { DEFAULT_TEMPLATES, renderMessages } from "../../../js/admin/messages.js";
+import { HST_FREQUENCIES } from "../../../js/admin/reminders.js";
 
 const { businesses } = inject("admin");
 const list = computed(() => sortedBusinesses(businesses.value));
@@ -646,6 +655,7 @@ function editBusiness(b) {
         prefixes: { ...base.prefixes, ...(b.prefixes || {}) },
         numberPad: { ...base.numberPad, ...(b.numberPad || {}) },
         messageTemplates: { ...base.messageTemplates, ...(b.messageTemplates || {}) },
+        hstFiling: { ...base.hstFiling, ...(b.hstFiling || {}) },
       }
     : base;
 }
@@ -654,6 +664,11 @@ function saveBiz() {
   const e = edit.value;
   const slugErr = validateSlug(e.slug, businesses.value, e.id || null);
   if (slugErr) return (error.value = slugErr);
+  const fye = String(e.hstFiling?.fiscalYearEnd || "").trim();
+  const [fm, fd] = fye.split("-").map(Number);
+  if (!/^\d{2}-\d{2}$/.test(fye) || !(fm >= 1 && fm <= 12) || !(fd >= 1 && fd <= new Date(2001, fm, 0).getDate())) {
+    return (error.value = "Fiscal year end must be MM-DD, e.g. 12-31.");
+  }
   run(async () => {
     const { id, createdAt, updatedAt, ...data } = e;
     if (id) await saveBusiness(id, data);

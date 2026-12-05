@@ -33,6 +33,9 @@ const SCREENS = {
   mileage: () => import("./MileagePage.vue"),
   subcontractors: () => import("./SubcontractorsPage.vue"),
   partners: () => import("./PartnersPage.vue"),
+  vendors: () => import("./VendorsPage.vue"),
+  vendor: () => import("./VendorDetail.vue"),
+  recurring: () => import("./RecurringPage.vue"),
   warranty: () => import("./WarrantyPage.vue"),
   export: () => import("./ExportPage.vue"),
   settings: () => import("./SettingsPage.vue"),
@@ -47,7 +50,7 @@ const view = defineAsyncComponent(SCREENS[props.screen] || SCREENS.home);
 const ownerOnly = OWNER_ONLY.includes(props.screen);
 const globalTitle = TITLES[props.screen] || "Admin";
 const viewProps = computed(() => {
-  if (props.screen === "document" || props.screen === "customer") return { id: props.id };
+  if (props.screen === "document" || props.screen === "customer" || props.screen === "vendor") return { id: props.id };
   if (props.screen === "home" || props.screen === "redirect") return { target: props.redirect || "home", id: props.id };
   return {};
 });

@@ -222,14 +222,26 @@ service cloud.firestore {
     // ---- Bookkeeping records, per business: expenses (receipts in Storage
     // under docs/{bizId}/receipts/), mileage logbook, subcontractors, partner
     // payouts. Never deleted (void instead); the business never changes.
+    // Also vendors (never deleted: deactivated or merged) and recurring
+    // expense templates (their drafts are expenses with fixed ids).
     match /{coll}/{id} {
-      allow read: if coll in ['expenses', 'mileage', 'subcontractors', 'partnerPayouts']
+      allow read: if coll in ['expenses', 'mileage', 'subcontractors', 'partnerPayouts', 'vendors', 'recurringExpenses']
         && canBiz(bizOf(resource.data));
-      allow create: if coll in ['expenses', 'mileage', 'subcontractors', 'partnerPayouts']
+      // A recurring draft is created in a transaction that first checks its
+      // fixed id is unused: admins may read an expense id that does not exist.
+      allow get: if coll == 'expenses' && resource == null && isAdmin();
+      allow create: if coll in ['expenses', 'mileage', 'subcontractors', 'partnerPayouts', 'vendors', 'recurringExpenses']
         && canBiz(bizOf(request.resource.data)) && stamped();
-      allow update: if coll in ['expenses', 'mileage', 'subcontractors', 'partnerPayouts']
+      allow update: if coll in ['expenses', 'mileage', 'subcontractors', 'partnerPayouts', 'vendors', 'recurringExpenses']
         && canBiz(bizOf(resource.data)) && stamped()
         && bizOf(request.resource.data) == bizOf(resource.data);
+    }
+
+    // ---- Reminder texts sent by the daily function (HST deadlines, overdue
+    // balances): written by Cloud Functions only, so each is sent once.
+    match /reminderLog/{id} {
+      allow read: if isOwner();
+      allow write: if false;
     }
 
     // ---- Vehicles, shared by all businesses: any admin can read (to tag

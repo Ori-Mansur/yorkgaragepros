@@ -77,6 +77,16 @@
           </section>
         </div>
 
+        <!-- what an open balance is waiting for (internal: Overdue list and the weekly text to the owner) -->
+        <section class="section-group" v-if="!d.legacy && d.type === 'INVOICE' && d.status !== 'void' && (d.balance > 0.004 || d.balanceNote)">
+          <label class="section-label">Balance waiting for (internal)</label>
+          <div class="adm-row">
+            <input v-model="balanceNote" placeholder="e.g. weather stripping to be installed" style="flex: 1; min-width: 0" />
+            <button class="adm-btn" :disabled="busy || balanceNote === (d.balanceNote || '')" @click="saveNote">Save</button>
+          </div>
+          <p class="muted" style="font-size: 12px; margin: 6px 0 0">Shown on the Overdue list and in your weekly text. Never sent to the customer.</p>
+        </section>
+
         <!-- internal profit (admin only, never on the PDF or customer link) -->
         <section class="section-group" v-if="!d.legacy && (d.type === 'QUOTE' || d.type === 'INVOICE' || d.type === 'RECEIPT')">
           <label class="section-label">Lead &amp; profit (internal)</label>
@@ -162,7 +172,7 @@
             <table class="adm-table cards">
               <thead><tr><th>Date</th><th>Vendor</th><th>Category</th><th class="num">Subtotal</th><th class="num">HST</th></tr></thead>
               <tbody>
-                <tr v-for="e in jobExpenses.filter((x) => !x.voided)" :key="e.id">
+                <tr v-for="e in jobExpenses.filter(countsExpense)" :key="e.id">
                   <td data-label="Date">{{ e.date }}</td>
                   <td data-label="Vendor">{{ e.vendor }}<span v-if="e.subcontractorName" class="muted" style="font-size: 11px"> · {{ e.subcontractorName }}</span></td>
                   <td data-label="Category">{{ e.category }}</td>
@@ -446,7 +456,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import {
   convertQuoteToInvoice,
   ensureDocLink,
@@ -464,8 +474,8 @@ import {
   voidPayment,
 } from "../../../js/admin/docService.js";
 import { inject } from "vue";
-import { loadJobExpenses, loadJobTrips, saveJobDates } from "../../../js/admin/expenses.js";
-import { DEFAULT_WARRANTY_MONTHS, businessPart, expenseTotals, guessJobCostCode, jobProfit, warrantyEnd } from "../../../js/admin/bookkeeping.js";
+import { loadJobExpenses, loadJobTrips, saveBalanceNote, saveJobDates } from "../../../js/admin/expenses.js";
+import { DEFAULT_WARRANTY_MONTHS, businessPart, countsExpense, expenseTotals, guessJobCostCode, jobProfit, warrantyEnd } from "../../../js/admin/bookkeeping.js";
 import { computeProfit, leadSourcesOf, loadPricing } from "../../../js/admin/pricing.js";
 import { buildDocumentPdf, buildPaymentReceiptPdf, pdfBlob } from "../../../js/admin/pdf.js";
 import { deliveryState, sendPdfEmail } from "../../../js/admin/mail.js";
@@ -546,6 +556,16 @@ function autoWarranty() {
 }
 async function saveDates() {
   await run(() => saveJobDates(d.value.id, jobDates.value), "Job dates saved.");
+  await load();
+}
+const balanceNote = ref("");
+watch(
+  () => d.value?.balanceNote,
+  (v) => (balanceNote.value = v || ""),
+  { immediate: true }
+);
+async function saveNote() {
+  await run(() => saveBalanceNote(d.value.id, balanceNote.value), "Note saved.");
   await load();
 }
 const floor = ref(0);
