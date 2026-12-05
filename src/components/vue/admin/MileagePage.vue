@@ -114,8 +114,12 @@
           </label>
           <label class="input-wrapper"><span class="field-hint">Date</span><input type="date" v-model="form.date" /></label>
           <label class="input-wrapper"><span class="field-hint">Km</span><input type="number" inputmode="decimal" step="0.1" v-model.number="form.km" /></label>
-          <label class="input-wrapper"><span class="field-hint">From</span><input v-model="form.from" placeholder="e.g. Home" /></label>
-          <label class="input-wrapper"><span class="field-hint">To</span><input v-model="form.to" placeholder="e.g. Customer, supplier" /></label>
+          <label class="input-wrapper"><span class="field-hint">From</span><AddressInput v-model="form.from" placeholder="e.g. Home, or start typing an address" @pick="(p) => (fromPlace = p)" /></label>
+          <label class="input-wrapper"><span class="field-hint">To</span><AddressInput v-model="form.to" placeholder="e.g. Customer, or start typing an address" @pick="(p) => (toPlace = p)" /></label>
+          <div v-if="fromPlace && toPlace" class="adm-row span-all" style="gap: 8px">
+            <button type="button" class="adm-btn small" :disabled="routeBusy" @click="useRoute">{{ routeBusy ? "Getting route…" : "Fill km from the driving route" }}</button>
+            <span v-if="routeMsg" class="muted" style="font-size: 12px">{{ routeMsg }}</span>
+          </div>
           <label class="input-wrapper span-all"><span class="field-hint">Purpose</span><input v-model="form.purpose" placeholder="e.g. Install, pick up door" /></label>
           <label class="input-wrapper" v-if="form.isBusiness">
             <span class="field-hint">Job (optional)</span>
@@ -141,6 +145,8 @@ import { listDocuments } from "../../../js/admin/docService.js";
 import { loadTrips, loadVehicleTrips, loadVehicleYear, loadVehicles, saveTrip, saveVehicleYear, voidTrip } from "../../../js/admin/expenses.js";
 import { mileageYear } from "../../../js/admin/bookkeeping.js";
 import { money, todayISO } from "../../../js/admin/money.js";
+import { routeKm } from "../../../js/admin/googleMaps.js";
+import AddressInput from "./AddressInput.vue";
 
 const { business, businesses, link, access } = inject("admin");
 const seesAll = computed(() => access.value.owner || access.value.all);
@@ -158,6 +164,25 @@ const error = ref("");
 const notice = ref("");
 const dlgError = ref("");
 const form = ref(null);
+// Addresses picked from Google in the trip form (not saved): both picked = offer route km.
+const fromPlace = ref(null);
+const toPlace = ref(null);
+const routeBusy = ref(false);
+const routeMsg = ref("");
+async function useRoute() {
+  routeBusy.value = true;
+  routeMsg.value = "";
+  try {
+    const k = await routeKm(fromPlace.value, toPlace.value);
+    form.value.km = k;
+    routeMsg.value = `Driving route: ${k} km (one way). Edit the km if the trip was different.`;
+  } catch (e) {
+    routeMsg.value = `${/Routes API/.test(e?.message || "") ? e.message : "Route distance unavailable."} Enter the km.`;
+    console.warn("Route distance failed:", e?.message || e);
+  } finally {
+    routeBusy.value = false;
+  }
+}
 
 const km = (v) => `${Number(v || 0).toLocaleString("en-CA", { maximumFractionDigits: 1 })} km`;
 const inYear = (t) => !t.voided && String(t.date).startsWith(String(year.value));
@@ -200,6 +225,9 @@ onMounted(load);
 watch(year, () => loadYears().catch((e) => (error.value = e.message)));
 
 function openForm(t) {
+  fromPlace.value = null;
+  toPlace.value = null;
+  routeMsg.value = "";
   dlgError.value = "";
   const lastVehicle = trips.value.find((x) => x.vehicleId && activeVehicles.value.some((v) => v.id === x.vehicleId))?.vehicleId;
   form.value = t

@@ -18,7 +18,7 @@
       <section v-if="newOpen" class="section-group summary-card">
         <div class="grid-layout">
           <label class="input-wrapper span-all"><span class="field-hint">Name</span><input v-model="draft.clientName" /></label>
-          <label class="input-wrapper span-all"><span class="field-hint">Address (with postal code)</span><input v-model="draft.address" /></label>
+          <label class="input-wrapper span-all"><span class="field-hint">Address (with postal code)</span><AddressInput v-model="draft.address" need-postal @pick="(p) => (draft.postalCode = p ? p.postalCode : '')" /></label>
           <label class="input-wrapper"><span class="field-hint">Phone</span><input v-model="draft.phone" /></label>
           <label class="input-wrapper"><span class="field-hint">Email</span><input v-model="draft.email" /></label>
         </div>
@@ -102,6 +102,7 @@
 </template>
 
 <script setup>
+import AddressInput from "./AddressInput.vue";
 import { computed, inject, onMounted, reactive, ref } from "vue";
 import { createCustomer, effectiveConsent, findMatches, loadBusinessCustomers, matchReasons } from "../../../js/admin/customers.js";
 import { leadSourcesOf } from "../../../js/admin/pricing.js";

@@ -137,7 +137,7 @@
           <label class="input-wrapper"><span class="field-hint">Website</span><input v-model="form.website" inputmode="url" /></label>
           <label class="input-wrapper"><span class="field-hint">Phone</span><input v-model="form.phone" inputmode="tel" /></label>
         </div>
-        <label class="input-wrapper"><span class="field-hint">Address</span><input v-model="form.address" /></label>
+        <label class="input-wrapper"><span class="field-hint">Address</span><AddressInput v-model="form.address" /></label>
         <label class="input-wrapper"><span class="field-hint">Other names on receipts (comma separated)</span><input v-model="form.aliases" placeholder="e.g. Esso, Shell" /></label>
         <label class="input-wrapper"><span class="field-hint">Notes</span><input v-model="form.notes" /></label>
         <p v-if="form.hstNumber && !validHstNumber(form.hstNumber)" class="adm-msg bad" style="font-size: 12px">GST/HST number must be 9 digits, or 9 digits + RT + 4 digits.</p>
@@ -185,6 +185,7 @@
 </template>
 
 <script setup>
+import AddressInput from "./AddressInput.vue";
 import { computed, inject, onMounted, ref } from "vue";
 import { loadExpenses } from "../../../js/admin/expenses.js";
 import { businessPart, categoriesOf, countsExpense, hstNumberIs9Only, validHstNumber } from "../../../js/admin/bookkeeping.js";

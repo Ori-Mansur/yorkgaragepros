@@ -80,7 +80,7 @@
           <label class="input-wrapper"><span class="field-hint">Phone</span><input v-model="form.phone" inputmode="tel" /></label>
           <label class="input-wrapper"><span class="field-hint">Email</span><input v-model="form.email" inputmode="email" /></label>
         </div>
-        <label class="input-wrapper"><span class="field-hint">Address (needed for T5018)</span><input v-model="form.address" /></label>
+        <label class="input-wrapper"><span class="field-hint">Address (needed for T5018)</span><AddressInput v-model="form.address" need-postal /></label>
         <label class="adm-row" style="font-size: 14px; gap: 8px"><input type="checkbox" v-model="form.active" /> Active</label>
         <p v-if="dlgError" class="adm-msg bad">{{ dlgError }}</p>
         <div class="adm-row">
@@ -93,6 +93,7 @@
 </template>
 
 <script setup>
+import AddressInput from "./AddressInput.vue";
 import { computed, inject, onMounted, ref } from "vue";
 import { loadExpenses, loadSubcontractors, saveSubcontractor } from "../../../js/admin/expenses.js";
 import { T5018_THRESHOLD, businessPart, countsExpense, subcontractorYearTotals } from "../../../js/admin/bookkeeping.js";

@@ -84,7 +84,7 @@
             <label class="input-wrapper"><span class="field-hint">Email shown on documents</span><input v-model="edit.email" /></label>
             <label class="input-wrapper"><span class="field-hint">Customer replies go to</span><input v-model="edit.replyTo" /></label>
             <label class="input-wrapper"><span class="field-hint">Website</span><input v-model="edit.website" /></label>
-            <label class="input-wrapper"><span class="field-hint">Address</span><input v-model="edit.address" /></label>
+            <label class="input-wrapper"><span class="field-hint">Address</span><AddressInput v-model="edit.address" /></label>
             <label class="input-wrapper"><span class="field-hint">Logo (path on this site)</span><input v-model="edit.logoUrl" placeholder="/logo.png" /></label>
             <label class="input-wrapper"><span class="field-hint">Accent colour</span><input v-model="edit.colorPrimary" placeholder="#f59e0b" /></label>
             <label class="input-wrapper"><span class="field-hint">Header colour</span><input v-model="edit.colorDark" placeholder="#1e293b" /></label>
@@ -401,6 +401,7 @@
 </template>
 
 <script setup>
+import AddressInput from "./AddressInput.vue";
 import { computed, inject, onMounted, onUnmounted, ref } from "vue";
 import { addDoc, collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";

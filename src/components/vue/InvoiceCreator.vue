@@ -103,14 +103,7 @@
         </div>
         <div class="grid-layout">
           <input v-model="form.billTo.clientName" placeholder="Full Name / Business" required class="span-all" />
-          <gmp-place-autocomplete
-            v-if="mode === 'new'"
-            @gmp-select="onPlaceSelect"
-            class="span-all"
-            requested-region="CA"
-            name="string"
-          ></gmp-place-autocomplete>
-          <input v-model="form.billTo.address" placeholder="Service address (with postal code)" class="span-all" />
+          <div class="span-all"><AddressInput v-model="form.billTo.address" placeholder="Service address (start typing, or type it in full with postal code)" need-postal /></div>
           <input v-model="form.billTo.email" placeholder="Email Address" />
           <input v-model="form.billTo.phone" placeholder="(000) 000-0000" />
           <template v-if="features.vehicleFields">
@@ -364,7 +357,7 @@
 // Issue invoices, quotes, sales receipts, credit notes and revised invoices.
 // Numbers are assigned when saving (Firestore transaction), never in advance.
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { setOptions, importLibrary } from "@googlemaps/js-api-loader";
+import AddressInput from "./admin/AddressInput.vue";
 import { inject } from "vue";
 import {
   counterId,
@@ -620,7 +613,6 @@ onMounted(async () => {
   } catch (e) {
     loadError.value = e.message;
   }
-  initPlaces();
 });
 
 async function loadSource(id) {
@@ -652,29 +644,6 @@ async function loadSource(id) {
     form.discountValue = 0;
   }
 }
-
-// --- Google Places address autocomplete (unchanged behaviour)
-async function initPlaces() {
-  const apiKey = import.meta.env.PUBLIC_GOOGLE_MAPS_API_KEY;
-  if (!apiKey) return;
-  setOptions({ key: apiKey, version: "beta" });
-  try {
-    await importLibrary("places");
-  } catch (e) {
-    console.error("Google Maps failed to load:", e);
-  }
-}
-const onPlaceSelect = async (event) => {
-  const { placePrediction } = event;
-  if (!placePrediction) return;
-  try {
-    const place = placePrediction.toPlace();
-    await place.fetchFields({ fields: ["formattedAddress", "addressComponents", "location"] });
-    form.billTo.address = place.formattedAddress;
-  } catch (error) {
-    console.error("Error fetching place details:", error);
-  }
-};
 
 // --- validation (same rules as before, plus credit/revise reason)
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

@@ -24,7 +24,7 @@
           <label class="section-label">Contact details (shared by all businesses)</label>
           <div class="grid-layout">
             <label class="input-wrapper span-all"><span class="field-hint">Name</span><input v-model="contact.clientName" /></label>
-            <label class="input-wrapper span-all"><span class="field-hint">Address (with postal code)</span><input v-model="contact.address" /></label>
+            <label class="input-wrapper span-all"><span class="field-hint">Address (with postal code)</span><AddressInput v-model="contact.address" need-postal @pick="(p) => (contact.postalCode = p ? p.postalCode : '')" /></label>
             <label class="input-wrapper"><span class="field-hint">Phone</span><input v-model="contact.phone" /></label>
             <label class="input-wrapper"><span class="field-hint">Email</span><input v-model="contact.email" /></label>
           </div>
@@ -132,6 +132,7 @@
 </template>
 
 <script setup>
+import AddressInput from "./AddressInput.vue";
 import { computed, inject, onMounted, reactive, ref } from "vue";
 import {
   CONSENT_TYPES,
