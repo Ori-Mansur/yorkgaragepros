@@ -26,6 +26,11 @@ export default defineConfig({
     },
     ssr: {
       noExternal: ['@astrojs/vue']
+    },
+    // Dev only: pre-bundle the Firebase modules the admin uses when the server
+    // starts, so Vite doesn't re-optimize mid-session ("504 Outdated Optimize Dep").
+    optimizeDeps: {
+      include: ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/functions', 'firebase/storage']
     }
   },
 
