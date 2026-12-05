@@ -195,9 +195,7 @@ const ok = (name) => console.log(`ok ${++n} - ${name}`);
 // ------------------------------------------------------------------ functions copy
 
 {
-  eq(fs.readFileSync(OUT, "utf8").replace(/
-/g, "
-"), toCommonJs(fs.readFileSync(SRC, "utf8")), "functions/reminderLogic.js is out of date: node scripts/sync-reminder-logic.mjs");
+  eq(fs.readFileSync(OUT, "utf8").replace(/\r\n/g, "\n"), toCommonJs(fs.readFileSync(SRC, "utf8")), "functions/reminderLogic.js is out of date: node scripts/sync-reminder-logic.mjs");
   const C = require("./reminderLogic.js");
   deq(Object.keys(C).sort(), Object.keys(R).sort());
   deq(C.hstReminders([{ id: "a", name: "A" }], "2027-03-31"), R.hstReminders([{ id: "a", name: "A" }], "2027-03-31"));
