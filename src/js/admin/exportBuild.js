@@ -4,7 +4,7 @@
 // invoice / expense / trip date, never by payment date (except the Payments tab).
 // Uses the same calculations as the admin screens (jobProfit, businessPart...).
 import { bookHst, round2 } from "./money.js";
-import { T5018_THRESHOLD, businessPart, countsExpense, formatHstNumber, jobProfit, mileageYear, subcontractorYearTotals } from "./bookkeeping.js";
+import { T5018_THRESHOLD, businessPart, countsExpense, jobProfit, mileageYear, subcontractorYearTotals } from "./bookkeeping.js";
 
 const num = (v) => Number(v) || 0;
 const TYPE_LABEL = { INVOICE: "Invoice", RECEIPT: "Sales receipt", CREDIT_NOTE: "Credit note", QUOTE: "Quote" };
@@ -155,7 +155,7 @@ export function buildExport(data, { from, to, bizId = "" }) {
       subcontractor: e.subcontractorName || "",
       subtotal: num(e.subtotal),
       hst: num(e.hst),
-      supplierHst: formatHstNumber(e.vendorHstNumber),
+      supplierHst: String(e.vendorHstNumber || "").trim(), // as printed by the supplier
       total: num(e.total),
       pct: b.pct,
       bizSubtotal: b.subtotal,

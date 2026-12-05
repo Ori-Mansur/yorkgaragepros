@@ -83,7 +83,7 @@
                 </td>
                 <td data-label="Category">{{ v.category || "—" }}</td>
                 <td data-label="HST">{{ v.hstCharged === false ? "No HST" : "Charges HST" }}</td>
-                <td data-label="GST/HST #">{{ formatHstNumber(v.hstNumber) || "—" }}</td>
+                <td data-label="GST/HST #">{{ v.hstNumber || "—" }}<span v-if="hstNumberIs9Only(v.hstNumber)" class="muted" style="font-size: 11px"> 9-digit only</span></td>
                 <td data-label="Paid with">{{ v.paymentMethod || "—" }}</td>
                 <td data-label="This year" class="num">{{ money(stats[v.id]?.year || 0) }}</td>
                 <td data-label="Expenses" class="num">{{ stats[v.id]?.count || 0 }}</td>
@@ -131,7 +131,7 @@
           </label>
           <label class="input-wrapper">
             <span class="field-hint">GST/HST number</span>
-            <input v-model="form.hstNumber" placeholder="123456789 RT0001" autocomplete="off" />
+            <input v-model="form.hstNumber" placeholder="As printed: 781004817 or 123456789 RT0001" autocomplete="off" />
           </label>
           <label class="input-wrapper"><span class="field-hint">Business (legal) name</span><input v-model="form.legalName" /></label>
           <label class="input-wrapper"><span class="field-hint">Website</span><input v-model="form.website" inputmode="url" /></label>
@@ -140,7 +140,8 @@
         <label class="input-wrapper"><span class="field-hint">Address</span><input v-model="form.address" /></label>
         <label class="input-wrapper"><span class="field-hint">Other names on receipts (comma separated)</span><input v-model="form.aliases" placeholder="e.g. Esso, Shell" /></label>
         <label class="input-wrapper"><span class="field-hint">Notes</span><input v-model="form.notes" /></label>
-        <p v-if="form.hstNumber && !validHstNumber(form.hstNumber)" class="adm-msg bad" style="font-size: 12px">GST/HST number must be 9 digits + RT + 4 digits.</p>
+        <p v-if="form.hstNumber && !validHstNumber(form.hstNumber)" class="adm-msg bad" style="font-size: 12px">GST/HST number must be 9 digits, or 9 digits + RT + 4 digits.</p>
+        <p v-else-if="hstNumberIs9Only(form.hstNumber)" class="muted" style="font-size: 12px">9-digit only (no RT0001 printed): saved exactly as entered.</p>
         <p class="muted" style="font-size: 12px">No card or bank numbers here.</p>
         <label class="adm-row" style="font-size: 14px; gap: 8px"><input type="checkbox" v-model="form.active" /> Active</label>
         <p v-if="dlgError" class="adm-msg bad">{{ dlgError }}</p>
@@ -186,7 +187,7 @@
 <script setup>
 import { computed, inject, onMounted, ref } from "vue";
 import { loadExpenses } from "../../../js/admin/expenses.js";
-import { businessPart, categoriesOf, countsExpense, formatHstNumber, validHstNumber } from "../../../js/admin/bookkeeping.js";
+import { businessPart, categoriesOf, countsExpense, hstNumberIs9Only, validHstNumber } from "../../../js/admin/bookkeeping.js";
 import { PAYMENT_METHODS, money, round2 } from "../../../js/admin/money.js";
 import {
   STARTER_VENDORS,
@@ -264,7 +265,7 @@ onMounted(async () => {
 function openForm(v) {
   dlgError.value = "";
   form.value = v
-    ? { ...v, hstNumber: formatHstNumber(v.hstNumber), aliases: (v.aliases || []).join(", "), hstCharged: v.hstCharged !== false, active: v.active !== false }
+    ? { ...v, hstNumber: v.hstNumber || "", aliases: (v.aliases || []).join(", "), hstCharged: v.hstCharged !== false, active: v.active !== false }
     : { name: "", categoryCode: "", hstCharged: true, paymentMethod: "", hstNumber: "", legalName: "", address: "", website: "", phone: "", notes: "", aliases: "", active: true };
 }
 async function save() {

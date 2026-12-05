@@ -45,11 +45,17 @@ export function businessPart(e) {
 }
 
 /**
- * GST/HST registration numbers: 9-digit business number + "RT" + 4 digits.
- * Stored without spaces ("721480762RT0001"), shown as "72148 0762 RT0001".
+ * GST/HST registration numbers: the 9-digit business number, either alone
+ * (as some suppliers print it, e.g. 781004817) or + "RT" + 4 digits.
+ * Supplier numbers are stored exactly as printed (trimmed, nothing added);
+ * spaces and dashes are ignored only when checking them.
  */
 export const normalizeHstNumber = (s) => String(s || "").toUpperCase().replace(/[\s-]/g, "");
-export const validHstNumber = (s) => /^\d{9}RT\d{4}$/.test(normalizeHstNumber(s));
+export const validHstNumber = (s) => /^\d{9}(RT\d{4})?$/.test(normalizeHstNumber(s));
+/** True for a number printed without the RT program account (9 digits only). */
+export const hstNumberIs9Only = (s) => /^\d{9}$/.test(normalizeHstNumber(s));
+/** A supplier's number as printed: trimmed, nothing added or reformatted. */
+export const cleanHstNumber = (s) => String(s || "").trim();
 export const formatHstNumber = (s) => {
   const n = normalizeHstNumber(s);
   return /^\d{9}RT\d{4}$/.test(n) ? `${n.slice(0, 5)} ${n.slice(5, 9)} ${n.slice(9)}` : String(s || "").trim();

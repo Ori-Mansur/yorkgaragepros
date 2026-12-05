@@ -20,7 +20,7 @@ import { getBlob, ref as storageRef, uploadBytes } from "firebase/storage";
 import { db, storage } from "../firebase.js";
 import { currentUser } from "../adminAuth.js";
 import { round2 } from "./money.js";
-import { normalizeHstNumber, validHstNumber } from "./bookkeeping.js";
+import { cleanHstNumber, validHstNumber } from "./bookkeeping.js";
 
 function stamp(extra = {}) {
   const u = currentUser();
@@ -53,8 +53,8 @@ function cleanExpense(e, bizId) {
   if (Math.abs(round2(subtotal + hst) - total) > 0.05) throw new Error("Subtotal + HST does not match the total.");
   const pct = e.businessPct === "" || e.businessPct == null ? 100 : Number(e.businessPct);
   if (!(pct >= 0 && pct <= 100)) throw new Error("Business use must be 0 to 100%.");
-  const hstNo = normalizeHstNumber(e.vendorHstNumber);
-  if (hstNo && !validHstNumber(hstNo)) throw new Error("Supplier GST/HST number must be 9 digits + RT + 4 digits, e.g. 123456789 RT0001.");
+  const hstNo = cleanHstNumber(e.vendorHstNumber);
+  if (hstNo && !validHstNumber(hstNo)) throw new Error("Supplier GST/HST number must be 9 digits (e.g. 781004817) or 9 digits + RT + 4 digits (e.g. 123456789 RT0001).");
   return {
     bizId,
     date: e.date,

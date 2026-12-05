@@ -22,7 +22,7 @@
           <div class="summary-card">
             <div class="summary-row"><span>Default category</span><span>{{ vendor.category || "—" }}</span></div>
             <div class="summary-row"><span>HST</span><span>{{ vendor.hstCharged === false ? "Does not charge HST" : "Charges HST" }}</span></div>
-            <div class="summary-row"><span>GST/HST number</span><span>{{ formatHstNumber(vendor.hstNumber) || "—" }}</span></div>
+            <div class="summary-row"><span>GST/HST number</span><span>{{ vendor.hstNumber || "—" }}<span v-if="hstNumberIs9Only(vendor.hstNumber)" class="muted" style="font-size: 11px"> 9-digit only</span></span></div>
             <div class="summary-row"><span>Default payment</span><span>{{ vendor.paymentMethod || "—" }}</span></div>
             <div v-if="vendor.legalName" class="summary-row"><span>Business name</span><span>{{ vendor.legalName }}</span></div>
             <div v-if="vendor.address" class="summary-row"><span>Address</span><span>{{ vendor.address }}</span></div>
@@ -75,7 +75,7 @@
                   <td data-label="HST" class="num">{{ money(e.hst) }}</td>
                   <td data-label="Total" class="num">{{ money(e.total) }}</td>
                   <td data-label="Supplier HST #">
-                    {{ formatHstNumber(e.vendorHstNumber) || "" }}
+                    {{ e.vendorHstNumber || "" }}<span v-if="hstNumberIs9Only(e.vendorHstNumber)" class="muted" style="font-size: 11px"> 9-digit only</span>
                     <span v-if="!e.voided && e.hst > 0 && !e.vendorHstNumber" class="badge legacy">missing</span>
                   </td>
                 </tr>
@@ -91,7 +91,7 @@
 
 <script setup>
 import { computed, inject, onMounted, ref } from "vue";
-import { businessPart, countsExpense, formatHstNumber } from "../../../js/admin/bookkeeping.js";
+import { businessPart, countsExpense, hstNumberIs9Only } from "../../../js/admin/bookkeeping.js";
 import { money } from "../../../js/admin/money.js";
 import { loadVendor, loadVendorExpenses, vendorYearTotals } from "../../../js/admin/vendors.js";
 

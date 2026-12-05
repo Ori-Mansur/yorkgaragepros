@@ -2,7 +2,7 @@
 // Pure vendor helpers (no database code): name matching, link proposals,
 // yearly totals and field cleaning. Database code is in vendors.js.
 import { round2 } from "./money.js";
-import { normalizeHstNumber, validHstNumber } from "./bookkeeping.js";
+import { cleanHstNumber, validHstNumber } from "./bookkeeping.js";
 
 /** Matching key for vendor names ("Lowe's #1234" -> "lowes 1234"). */
 export const vendorKey = (s) =>
@@ -84,8 +84,8 @@ export function vendorYearTotals(expenses, businessPart, counts) {
 export function cleanVendor(v, bizId, categories = []) {
   const name = String(v.name || "").trim();
   if (!name) throw new Error("Vendor name is required.");
-  const hstNumber = normalizeHstNumber(v.hstNumber);
-  if (hstNumber && !validHstNumber(hstNumber)) throw new Error("GST/HST number must be 9 digits + RT + 4 digits, e.g. 123456789 RT0001.");
+  const hstNumber = cleanHstNumber(v.hstNumber); // as printed by the supplier
+  if (hstNumber && !validHstNumber(hstNumber)) throw new Error("GST/HST number must be 9 digits (e.g. 781004817) or 9 digits + RT + 4 digits (e.g. 123456789 RT0001).");
   const cat = categories.find((c) => c.code && c.code === v.categoryCode) || categories.find((c) => c.name === v.category);
   return {
     bizId,

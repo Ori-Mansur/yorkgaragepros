@@ -175,7 +175,7 @@
             </select>
           </label>
           <label class="input-wrapper"><span class="field-hint">Business use %</span><input type="number" inputmode="numeric" min="0" max="100" v-model.number="form.businessPct" /></label>
-          <label class="input-wrapper"><span class="field-hint">Supplier GST/HST # (from receipt)</span><input v-model="form.vendorHstNumber" placeholder="123456789 RT0001" autocomplete="off" /></label>
+          <label class="input-wrapper"><span class="field-hint">Supplier GST/HST # (from receipt)</span><input v-model="form.vendorHstNumber" placeholder="As printed: 781004817 or 123456789 RT0001" autocomplete="off" /><span v-if="hstNumberIs9Only(form.vendorHstNumber)" class="muted" style="font-size: 11px">9-digit only</span></label>
         </div>
         <p v-if="form.vendor && !form.vendorId" class="adm-row muted" style="font-size: 12px; gap: 8px">
           <span>“{{ form.vendor.trim() }}” is not in the vendor list.</span>
@@ -203,7 +203,7 @@
 import { computed, inject, onMounted, ref } from "vue";
 import { listDocuments } from "../../../js/admin/docService.js";
 import { confirmDraftExpense, loadExpenses, loadSubcontractors, openReceipt, saveExpense, voidExpense } from "../../../js/admin/expenses.js";
-import { businessPart, categoriesOf, expenseTotals, formatHstNumber } from "../../../js/admin/bookkeeping.js";
+import { businessPart, categoriesOf, expenseTotals, hstNumberIs9Only } from "../../../js/admin/bookkeeping.js";
 import { findVendorByName, loadVendors, saveVendor } from "../../../js/admin/vendors.js";
 import { PAYMENT_METHODS, money, round2, todayISO } from "../../../js/admin/money.js";
 
@@ -277,7 +277,7 @@ function openForm(e) {
   file.value = null;
   preview.value = "";
   form.value = e
-    ? { ...e, jobId: e.jobId || "", subcontractorId: e.subcontractorId || "", vendorId: e.vendorId || "", vendorHstNumber: formatHstNumber(e.vendorHstNumber) }
+    ? { ...e, jobId: e.jobId || "", subcontractorId: e.subcontractorId || "", vendorId: e.vendorId || "", vendorHstNumber: e.vendorHstNumber || "" }
     : { date: todayISO(), vendor: "", vendorId: "", vendorHstNumber: "", subtotal: "", hst: "", total: "", category: "", paymentMethod: "", jobId: jobFilter.value && jobFilter.value !== "__overhead" ? jobFilter.value : "", subcontractorId: "", businessPct: 100, note: "" };
 }
 /** Typed or picked vendor name: link it and fill the vendor's defaults. */
@@ -294,7 +294,7 @@ function applyVendor(v) {
   const f = form.value;
   f.vendorId = v.id;
   f.vendor = v.name;
-  if (v.hstNumber) f.vendorHstNumber = formatHstNumber(v.hstNumber);
+  if (v.hstNumber) f.vendorHstNumber = v.hstNumber;
   const cat = categories.value.find((c) => c.code && c.code === v.categoryCode) || categories.value.find((c) => c.name === v.category);
   if (cat) f.category = cat.name;
   if (v.paymentMethod) f.paymentMethod = v.paymentMethod;
